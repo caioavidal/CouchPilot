@@ -1,15 +1,16 @@
 # CouchPilot
 
-Control this PC from a phone on the same Wi-Fi.
+Control your PC from a phone on the same network.
 
 ## On the PC
 
+Download [CouchPilot.exe](https://github.com/caioavidal/CouchPilot/releases/latest/download/CouchPilot.exe) and run:
+
 ```
-dotnet publish -c Release -o publish
-publish\CouchPilot.exe install
+CouchPilot.exe install
 ```
 
-Approve the administrator prompt. Stay signed in to Windows. The install message prints two addresses. The phone has to be on the same Wi-Fi.
+Approve the administrator prompt. Stay signed in to Windows. The install message prints two addresses. The phone has to be on the same network.
 
 ## Android
 
