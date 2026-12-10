@@ -183,6 +183,9 @@ static class AgentServer
                     case "aim":
                         MouseSender.Aim(body!.Yaw, body.Pitch, body.Recenter);
                         break;
+                    case "scroll":
+                        MouseSender.Scroll(body!.Dx, body.Dy);
+                        break;
                     case "left":
                         MouseSender.Click(right: false);
                         break;

@@ -278,6 +278,8 @@ static class MouseSender
 
     const uint AbsoluteFlag = 0x8000;
     const uint VirtualDeskFlag = 0x4000;
+    const uint WheelFlag = 0x0800;
+    const uint HWheelFlag = 0x1000;
 
     static readonly Lock Gate = new();
     static bool leftHeld;
@@ -348,6 +350,28 @@ static class MouseSender
             aimSentX = x;
             aimSentY = y;
             Place(x, y);
+        }
+    }
+
+    public static void Scroll(int dx, int dy)
+    {
+        dx = Math.Clamp(dx, -8000, 8000);
+        dy = Math.Clamp(dy, -8000, 8000);
+        if (dx == 0 && dy == 0)
+            return;
+
+        if (Commands.DryRun)
+        {
+            Log.Write($"Dry run: scroll {dx},{dy}");
+            return;
+        }
+
+        lock (Gate)
+        {
+            if (dy != 0)
+                Send(0, 0, WheelFlag, unchecked((uint)dy));
+            if (dx != 0)
+                Send(0, 0, HWheelFlag, unchecked((uint)dx));
         }
     }
 
@@ -462,13 +486,14 @@ static class MouseSender
         Send(Math.Clamp(nx, 0, 65535), Math.Clamp(ny, 0, 65535), MoveFlag | AbsoluteFlag | VirtualDeskFlag);
     }
 
-    static void Send(int dx, int dy, uint flags)
+    static void Send(int dx, int dy, uint flags, uint mouseData = 0)
     {
         var input = new MOUSEINPUT
         {
             type = InputMouse,
             dx = dx,
             dy = dy,
+            mouseData = mouseData,
             dwFlags = flags
         };
 

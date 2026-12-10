@@ -1251,6 +1251,11 @@
     let movePointer = null;
     let dragPointer = null;
     let padDragged = false;
+    let gesture = "move";
+    let panX = 0;
+    let panY = 0;
+    let leadX = 0;
+    let leadY = 0;
     let drainingPointer = false;
     let pointerMisses = 0;
 
@@ -1290,6 +1295,29 @@
       drainPointer();
     }
 
+    const scrollScale = 5;
+    let scrollFracX = 0;
+    let scrollFracY = 0;
+
+    function enqueueScroll(dx, dy) {
+      scrollFracX += -dx * scrollScale;
+      scrollFracY += dy * scrollScale;
+      const sx = Math.trunc(scrollFracX);
+      const sy = Math.trunc(scrollFracY);
+      if (sx === 0 && sy === 0) return;
+      scrollFracX -= sx;
+      scrollFracY -= sy;
+      const last = pointerQueue[pointerQueue.length - 1];
+      if (last && last.kind === "scroll") {
+        last.dx += sx;
+        last.dy += sy;
+        if (last.dx === 0 && last.dy === 0) pointerQueue.pop();
+      } else {
+        pointerQueue.push({ kind: "scroll", dx: sx, dy: sy });
+      }
+      drainPointer();
+    }
+
     function enqueueMove(dx, dy) {
       if (dx === 0 && dy === 0) return;
       const last = pointerQueue[pointerQueue.length - 1];
@@ -1311,12 +1339,12 @@
           const body = pointerQueue.shift();
           try {
             await sendPointer(body);
-            if (pointerMisses && (body.kind === "aim" || body.kind === "move")) {
+            if (pointerMisses && (body.kind === "aim" || body.kind === "move" || body.kind === "scroll")) {
               pointerMisses = 0;
               if (status.textContent === "Couldn't run that") setStatus("Ready", "on");
             }
           } catch {
-            if (body.kind === "aim" || body.kind === "move") {
+            if (body.kind === "aim" || body.kind === "move" || body.kind === "scroll") {
               pointerMisses += 1;
               if (pointerMisses === 3) setStatus("Couldn't run that", "bad");
               continue;
@@ -1388,6 +1416,11 @@
       movePointer = null;
       dragPointer = null;
       padDragged = false;
+      gesture = "move";
+      panX = 0;
+      panY = 0;
+      leadX = 0;
+      leadY = 0;
       for (const [which, id] of buttonPointer) {
         releaseCaptured(which === "left" ? leftClick : rightClick, id);
       }
@@ -1397,16 +1430,29 @@
       setHold("right", "button", false);
     };
 
+    function clearGesture() {
+      gesture = "move";
+      panX = 0;
+      panY = 0;
+      leadX = 0;
+      leadY = 0;
+    }
+
     pad.addEventListener("pointerdown", (event) => {
       if (leftClick.disabled) return;
       pad.setPointerCapture(event.pointerId);
-      padPointers.set(event.pointerId, { x: event.clientX, y: event.clientY, travel: 0 });
+      padPointers.set(event.pointerId, { x: event.clientX, y: event.clientY, travel: 0, since: 0 });
       if (movePointer === null) {
         movePointer = event.pointerId;
       } else if (dragPointer === null) {
         dragPointer = event.pointerId;
+        gesture = "pending";
         padDragged = true;
-        setHold("left", "pad", true);
+        panX = 0;
+        panY = 0;
+        leadX = 0;
+        leadY = 0;
+        for (const point of padPointers.values()) point.since = 0;
       }
     });
 
@@ -1417,8 +1463,50 @@
       const dy = event.clientY - point.y;
       point.x = event.clientX;
       point.y = event.clientY;
+      const step = Math.abs(dx) + Math.abs(dy);
+      point.since += step;
+      if (gesture === "scroll") {
+        enqueueScroll(dx, dy);
+        return;
+      }
+      if (gesture === "drag") {
+        if (event.pointerId !== movePointer) return;
+        point.travel += step;
+        enqueueMove(Math.round(dx * pointerScale), Math.round(dy * pointerScale));
+        return;
+      }
+      if (gesture === "pending") {
+        panX += dx;
+        panY += dy;
+        if (event.pointerId === movePointer) {
+          leadX += dx;
+          leadY += dy;
+        }
+        const first = padPointers.get(movePointer);
+        const second = padPointers.get(dragPointer);
+        if (!first || !second) return;
+        if (second.since > 10) {
+          gesture = "scroll";
+          enqueueScroll(panX, panY);
+          panX = 0;
+          panY = 0;
+          leadX = 0;
+          leadY = 0;
+          return;
+        }
+        if (first.since > 14 && second.since < 8) {
+          gesture = "drag";
+          setHold("left", "pad", true);
+          enqueueMove(Math.round(leadX * pointerScale), Math.round(leadY * pointerScale));
+          panX = 0;
+          panY = 0;
+          leadX = 0;
+          leadY = 0;
+        }
+        return;
+      }
       if (event.pointerId !== movePointer) return;
-      point.travel += Math.abs(dx) + Math.abs(dy);
+      point.travel += step;
       enqueueMove(Math.round(dx * pointerScale), Math.round(dy * pointerScale));
     });
 
@@ -1438,6 +1526,9 @@
       } else if (dragPointer === null) {
         setHold("left", "pad", false);
       }
+
+      if (padPointers.size < 2 && (gesture === "scroll" || gesture === "pending"))
+        clearGesture();
 
       const dragged = padDragged;
       if (padPointers.size === 0) padDragged = false;
