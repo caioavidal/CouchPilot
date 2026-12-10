@@ -186,6 +186,18 @@ static class AgentServer
                     case "right":
                         MouseSender.Click(right: true);
                         break;
+                    case "leftdown":
+                        MouseSender.Hold(right: false, down: true);
+                        break;
+                    case "leftup":
+                        MouseSender.Hold(right: false, down: false);
+                        break;
+                    case "rightdown":
+                        MouseSender.Hold(right: true, down: true);
+                        break;
+                    case "rightup":
+                        MouseSender.Hold(right: true, down: false);
+                        break;
                     default:
                         return Results.Json(new { ok = false, error = "Unknown command." }, statusCode: 400);
                 }

@@ -315,10 +315,20 @@
 
     #pad.is-off { opacity: 0.45; }
 
+    #pad.is-drag { border-color: var(--primary); }
+
     .clicks {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 0.55rem;
+    }
+
+    .clicks button { touch-action: none; }
+
+    .clicks button.is-held {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--pressed);
     }
 
     button.sleep {
@@ -700,6 +710,7 @@
     const gateError = document.querySelector("#gate-error");
     const gateUnlock = document.querySelector("#gate-unlock");
     let online = false;
+    let releaseDrags = () => {};
     let busy = false;
     let sleeping = false;
     let sleepArmed = false;
@@ -732,6 +743,7 @@
     }
 
     function lockControls() {
+      releaseDrags();
       online = false;
       showForeground("");
       buttons.forEach((button) => { button.disabled = true; });
@@ -757,7 +769,8 @@
           body: options && options.body,
           headers,
           signal: ctrl.signal,
-          cache: "no-store"
+          cache: "no-store",
+          keepalive: options && options.keepalive === true
         });
         if (res.status === 401) showGate(true);
         else if (res.ok) showGate(false);
@@ -801,6 +814,7 @@
           setStatus("Sleeping", "on");
         }
       } catch {
+        releaseDrags();
         online = false;
         showForeground("");
         buttons.forEach((button) => { button.disabled = true; });
@@ -884,6 +898,7 @@
 
     function showView(name) {
       stopHold();
+      if (name !== "pad") releaseDrags();
       if (name !== "windows") clearForce();
       keysView.hidden = name !== "keys";
       padView.hidden = name !== "pad";
@@ -1171,80 +1186,189 @@
     });
 
     const pointerScale = 1.7;
-    let pointerOrigin = null;
-    let pointerTravel = 0;
-    const pendingMove = { dx: 0, dy: 0 };
-    let flushingMove = false;
+    const holds = { left: new Set(), right: new Set() };
+    const padPointers = new Map();
+    const buttonPointer = new Map();
+    const pointerQueue = [];
+    let movePointer = null;
+    let dragPointer = null;
+    let padDragged = false;
+    let drainingPointer = false;
 
     function sendPointer(body) {
       return request("/api/pointer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        keepalive: true
       }).then((res) => {
         if (!res.ok) throw new Error("pointer");
       });
     }
 
-    async function flushMoves() {
-      if (flushingMove) return;
-      flushingMove = true;
+    function syncHoldStyle() {
+      const left = holds.left.size > 0;
+      const right = holds.right.size > 0;
+      leftClick.classList.toggle("is-held", left);
+      rightClick.classList.toggle("is-held", right);
+      pad.classList.toggle("is-drag", left || right);
+    }
+
+    function enqueuePointer(body) {
+      pointerQueue.push(body);
+      drainPointer();
+    }
+
+    function enqueueMove(dx, dy) {
+      if (dx === 0 && dy === 0) return;
+      const last = pointerQueue[pointerQueue.length - 1];
+      if (last && last.kind === "move") {
+        last.dx += dx;
+        last.dy += dy;
+        if (last.dx === 0 && last.dy === 0) pointerQueue.pop();
+      } else {
+        pointerQueue.push({ kind: "move", dx, dy });
+      }
+      drainPointer();
+    }
+
+    async function drainPointer() {
+      if (drainingPointer) return;
+      drainingPointer = true;
       try {
-        while (pendingMove.dx !== 0 || pendingMove.dy !== 0) {
-          const dx = pendingMove.dx;
-          const dy = pendingMove.dy;
-          pendingMove.dx = 0;
-          pendingMove.dy = 0;
-          await sendPointer({ kind: "move", dx, dy });
+        while (pointerQueue.length) {
+          const body = pointerQueue.shift();
+          try {
+            await sendPointer(body);
+          } catch {
+            pointerQueue.length = 0;
+            holds.left.clear();
+            holds.right.clear();
+            syncHoldStyle();
+            if (body.kind !== "leftup" && body.kind !== "rightup") {
+              setStatus("Couldn't run that", "bad");
+              sendPointer({ kind: "leftup" }).catch(() => {});
+              sendPointer({ kind: "rightup" }).catch(() => {});
+            } else {
+              sendPointer(body).catch(() => {});
+            }
+            break;
+          }
         }
-      } catch {
-        pendingMove.dx = 0;
-        pendingMove.dy = 0;
-        setStatus("Couldn't run that", "bad");
       } finally {
-        flushingMove = false;
-        if (pendingMove.dx !== 0 || pendingMove.dy !== 0) flushMoves();
+        drainingPointer = false;
+        if (pointerQueue.length) drainPointer();
       }
     }
+
+    function setHold(which, source, down) {
+      const set = holds[which];
+      const was = set.size > 0;
+      if (down) set.add(source);
+      else set.delete(source);
+      if (was !== set.size > 0)
+        enqueuePointer({ kind: which + (set.size > 0 ? "down" : "up") });
+      syncHoldStyle();
+    }
+
+    function bindHold(button, which) {
+      button.addEventListener("pointerdown", (event) => {
+        if (button.disabled || buttonPointer.has(which)) return;
+        event.preventDefault();
+        buttonPointer.set(which, event.pointerId);
+        button.setPointerCapture(event.pointerId);
+        setHold(which, "button", true);
+      });
+
+      const release = (event) => {
+        const id = buttonPointer.get(which);
+        if (id === undefined) return;
+        if (event && event.pointerId !== undefined && event.pointerId !== id) return;
+        buttonPointer.delete(which);
+        if (button.hasPointerCapture?.(id)) button.releasePointerCapture(id);
+        setHold(which, "button", false);
+      };
+
+      button.addEventListener("pointerup", release);
+      button.addEventListener("pointercancel", release);
+      button.addEventListener("contextmenu", (event) => event.preventDefault());
+    }
+
+    bindHold(leftClick, "left");
+    bindHold(rightClick, "right");
+
+    function releaseCaptured(target, id) {
+      if (target.hasPointerCapture?.(id)) target.releasePointerCapture(id);
+    }
+
+    releaseDrags = () => {
+      for (const id of padPointers.keys()) releaseCaptured(pad, id);
+      padPointers.clear();
+      movePointer = null;
+      dragPointer = null;
+      padDragged = false;
+      for (const [which, id] of buttonPointer) {
+        releaseCaptured(which === "left" ? leftClick : rightClick, id);
+      }
+      buttonPointer.clear();
+      setHold("left", "button", false);
+      setHold("left", "pad", false);
+      setHold("right", "button", false);
+    };
 
     pad.addEventListener("pointerdown", (event) => {
       if (leftClick.disabled) return;
       pad.setPointerCapture(event.pointerId);
-      pointerOrigin = { x: event.clientX, y: event.clientY };
-      pointerTravel = 0;
+      padPointers.set(event.pointerId, { x: event.clientX, y: event.clientY, travel: 0 });
+      if (movePointer === null) {
+        movePointer = event.pointerId;
+      } else if (dragPointer === null) {
+        dragPointer = event.pointerId;
+        padDragged = true;
+        setHold("left", "pad", true);
+      }
     });
 
     pad.addEventListener("pointermove", (event) => {
-      if (!pointerOrigin) return;
-      const dx = event.clientX - pointerOrigin.x;
-      const dy = event.clientY - pointerOrigin.y;
-      pointerOrigin = { x: event.clientX, y: event.clientY };
-      pointerTravel += Math.abs(dx) + Math.abs(dy);
-      pendingMove.dx += Math.round(dx * pointerScale);
-      pendingMove.dy += Math.round(dy * pointerScale);
-      flushMoves();
+      const point = padPointers.get(event.pointerId);
+      if (!point) return;
+      const dx = event.clientX - point.x;
+      const dy = event.clientY - point.y;
+      point.x = event.clientX;
+      point.y = event.clientY;
+      if (event.pointerId !== movePointer) return;
+      point.travel += Math.abs(dx) + Math.abs(dy);
+      enqueueMove(Math.round(dx * pointerScale), Math.round(dy * pointerScale));
     });
 
-    function endPointer(event) {
-      if (!pointerOrigin && pointerTravel === 0) return;
-      const tapped = pointerTravel < 8;
-      pointerOrigin = null;
-      if (event?.pointerId !== undefined && pad.hasPointerCapture?.(event.pointerId))
-        pad.releasePointerCapture(event.pointerId);
-      if (tapped && !leftClick.disabled) {
-        sendPointer({ kind: "left" }).catch(() => setStatus("Couldn't run that", "bad"));
+    function endPadPointer(event) {
+      const point = padPointers.get(event.pointerId);
+      if (!point) return;
+      padPointers.delete(event.pointerId);
+      releaseCaptured(pad, event.pointerId);
+
+      const wasMove = event.pointerId === movePointer;
+      if (event.pointerId === dragPointer) dragPointer = null;
+      if (wasMove) movePointer = null;
+
+      if (movePointer === null && dragPointer !== null && padPointers.has(dragPointer)) {
+        movePointer = dragPointer;
+        dragPointer = null;
+      } else if (dragPointer === null) {
+        setHold("left", "pad", false);
       }
+
+      const dragged = padDragged;
+      if (padPointers.size === 0) padDragged = false;
+      if (!dragged && wasMove && padPointers.size === 0 && point.travel < 8 && holds.left.size === 0 && !leftClick.disabled)
+        enqueuePointer({ kind: "left" });
     }
 
-    pad.addEventListener("pointerup", endPointer);
-    pad.addEventListener("pointercancel", () => { pointerOrigin = null; });
-
-    leftClick.addEventListener("click", () => {
-      sendPointer({ kind: "left" }).catch(() => setStatus("Couldn't run that", "bad"));
-    });
-
-    rightClick.addEventListener("click", () => {
-      sendPointer({ kind: "right" }).catch(() => setStatus("Couldn't run that", "bad"));
+    pad.addEventListener("pointerup", endPadPointer);
+    pad.addEventListener("pointercancel", endPadPointer);
+    window.addEventListener("pagehide", () => releaseDrags());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") releaseDrags();
     });
 
     refresh();

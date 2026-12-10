@@ -277,11 +277,15 @@ static class MouseSender
     const uint RightUp = 0x0010;
 
     static readonly Lock Gate = new();
+    static bool leftHeld;
+    static bool rightHeld;
+    static long leftAt;
+    static long rightAt;
 
     public static void Move(int dx, int dy)
     {
-        dx = Math.Clamp(dx, -800, 800);
-        dy = Math.Clamp(dy, -800, 800);
+        dx = Math.Clamp(dx, -8000, 8000);
+        dy = Math.Clamp(dy, -8000, 8000);
         if (dx == 0 && dy == 0)
             return;
 
@@ -292,7 +296,16 @@ static class MouseSender
         }
 
         lock (Gate)
-            Send(dx, dy, MoveFlag);
+        {
+            while (dx != 0 || dy != 0)
+            {
+                var stepX = Math.Clamp(dx, -800, 800);
+                var stepY = Math.Clamp(dy, -800, 800);
+                Send(stepX, stepY, MoveFlag);
+                dx -= stepX;
+                dy -= stepY;
+            }
+        }
     }
 
     public static void Click(bool right)
@@ -308,7 +321,52 @@ static class MouseSender
             Send(0, 0, right ? RightDown : LeftDown);
             Thread.Sleep(30);
             Send(0, 0, right ? RightUp : LeftUp);
+            if (right) rightHeld = false;
+            else leftHeld = false;
         }
+    }
+
+    public static void Hold(bool right, bool down)
+    {
+        if (Commands.DryRun)
+        {
+            var edge = down ? "down" : "up";
+            Log.Write(right ? $"Dry run: right {edge}" : $"Dry run: left {edge}");
+            return;
+        }
+
+        lock (Gate)
+        {
+            if (right)
+            {
+                if (rightHeld == down)
+                    return;
+                if (!down)
+                    PauseIfTap(rightAt);
+                rightHeld = down;
+                Send(0, 0, down ? RightDown : RightUp);
+                if (down)
+                    rightAt = Environment.TickCount64;
+            }
+            else
+            {
+                if (leftHeld == down)
+                    return;
+                if (!down)
+                    PauseIfTap(leftAt);
+                leftHeld = down;
+                Send(0, 0, down ? LeftDown : LeftUp);
+                if (down)
+                    leftAt = Environment.TickCount64;
+            }
+        }
+    }
+
+    static void PauseIfTap(long downAt)
+    {
+        var elapsed = Environment.TickCount64 - downAt;
+        if (elapsed < 30)
+            Thread.Sleep((int)(30 - elapsed));
     }
 
     static void Send(int dx, int dy, uint flags)
