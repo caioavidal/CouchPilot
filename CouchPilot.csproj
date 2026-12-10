@@ -7,7 +7,7 @@
     <AssemblyName>CouchPilot</AssemblyName>
     <Product>CouchPilot</Product>
     <AssemblyTitle>CouchPilot</AssemblyTitle>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
