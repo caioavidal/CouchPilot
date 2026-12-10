@@ -10,7 +10,7 @@ Download [CouchPilot.exe](https://github.com/caioavidal/CouchPilot/releases/late
 CouchPilot.exe install
 ```
 
-Approve the administrator prompt. Stay signed in to Windows. The install message prints two addresses. The phone has to be on the same network.
+Approve the administrator prompt. Stay signed in to Windows. The install message prints two addresses and a pairing code. Enter the code in the app. Run `CouchPilot.exe code` to see the code again. The phone has to be on the same network.
 
 ## Android
 
@@ -28,7 +28,7 @@ Approve the administrator prompt. Stay signed in to Windows. The install message
 
 ## Use
 
-The home screen shows **Current process:** and the app in front.
+The first screen asks for the pairing code from the PC. The home screen shows **Current process:** and the app in front.
 
 - **Esc, Enter, Alt Tab, Alt F4, Win D, Ctrl G**, and F1–F12 send that key.
 - **Keyboard** types. **Mouse** moves the pointer. Tap the pad, or use Left and Right, to click.

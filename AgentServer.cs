@@ -32,6 +32,8 @@ static class AgentServer
         var setup = App.Https && PortFree(App.SetupPort);
         builder.WebHost.ConfigureKestrel(options =>
         {
+            options.AddServerHeader = false;
+            options.Limits.MaxRequestBodySize = 8 * 1024;
             if (cert is not null)
             {
                 var chain = new System.Security.Cryptography.X509Certificates.X509Certificate2Collection();
@@ -59,6 +61,8 @@ static class AgentServer
             {
                 context.Response.Headers["Cache-Control"] = "no-store";
                 context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["X-Frame-Options"] = "DENY";
+                context.Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'none'";
                 if (context.Request.Path.Equals("/ca.cer", StringComparison.OrdinalIgnoreCase))
                 {
                     context.Response.ContentType = "application/x-x509-ca-cert";
@@ -73,12 +77,19 @@ static class AgentServer
             }
 
             context.Response.Headers["Content-Security-Policy"] =
-                "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'";
+                "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            context.Response.Headers["X-Frame-Options"] = "DENY";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
             context.Response.Headers["Cache-Control"] = "no-store";
             await next();
         });
+
+        IResult? Locked(HttpContext context) =>
+            Gate.Allow(context)
+                ? null
+                : Results.Json(new { ok = false, error = "Locked." }, statusCode: 401);
 
         app.MapGet("/", () => Results.Content(Html, "text/html; charset=utf-8"));
         app.MapGet("/manifest.webmanifest", Manifest);
@@ -90,18 +101,24 @@ static class AgentServer
         app.MapGet("/ca.cer", () => SiteCertificate.CaDer.Length == 0
             ? Results.NotFound()
             : Results.File(SiteCertificate.CaDer, "application/x-x509-ca-cert", "CouchPilot.cer"));
-        app.MapGet("/api/status", () => Results.Json(new
+        app.MapGet("/api/status", (HttpContext context) =>
         {
-            ok = true,
-            host = Environment.MachineName,
-            process = VisibleWindows.ForegroundName(),
-            lastError = RuntimeState.RecentError()
-        }));
+            if (Locked(context) is { } deny)
+                return deny;
+
+            return Results.Json(new
+            {
+                ok = true,
+                host = Environment.MachineName,
+                process = VisibleWindows.ForegroundName(),
+                lastError = RuntimeState.RecentError()
+            });
+        });
 
         app.MapPost("/api/command", (HttpContext context, CommandBody? body) =>
         {
-            if (context.Request.Headers[App.HeaderName] != "1")
-                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+            if (Locked(context) is { } deny)
+                return deny;
 
             var action = body?.Action?.Trim().ToLowerInvariant() ?? "";
             if (!Commands.Exists(action))
@@ -133,8 +150,8 @@ static class AgentServer
 
         app.MapPost("/api/key", (HttpContext context, KeyBody? body) =>
         {
-            if (context.Request.Headers[App.HeaderName] != "1")
-                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+            if (Locked(context) is { } deny)
+                return deny;
 
             try
             {
@@ -152,8 +169,8 @@ static class AgentServer
 
         app.MapPost("/api/pointer", (HttpContext context, PointerBody? body) =>
         {
-            if (context.Request.Headers[App.HeaderName] != "1")
-                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+            if (Locked(context) is { } deny)
+                return deny;
 
             var kind = body?.Kind?.Trim().ToLowerInvariant() ?? "";
             try
@@ -185,8 +202,8 @@ static class AgentServer
 
         app.MapGet("/api/windows", (HttpContext context) =>
         {
-            if (context.Request.Headers[App.HeaderName] != "1")
-                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+            if (Locked(context) is { } deny)
+                return deny;
 
             try
             {
@@ -202,8 +219,8 @@ static class AgentServer
 
         app.MapPost("/api/windows", (HttpContext context, WindowBody? body) =>
         {
-            if (context.Request.Headers[App.HeaderName] != "1")
-                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+            if (Locked(context) is { } deny)
+                return deny;
 
             var action = body?.Action?.Trim().ToLowerInvariant() ?? "";
             if (action is not ("focus" or "close" or "force"))

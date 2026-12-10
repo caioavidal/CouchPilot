@@ -443,6 +443,46 @@
       box-shadow: none;
     }
 
+    .gate {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .gate[hidden] { display: none; }
+
+    .gate input {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid var(--key-edge);
+      border-radius: 16px;
+      background: oklch(0.14 0 0);
+      color: var(--ink);
+      font: 600 1.25rem/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+      letter-spacing: 0.12em;
+      text-align: center;
+      text-transform: uppercase;
+      min-height: 3.4rem;
+      padding: 0.45rem;
+    }
+
+    .gate input:focus { outline: none; }
+
+    .gate input:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 3px;
+    }
+
+    .gate button { min-height: 3.4rem; }
+
+    .gate .err {
+      margin: 0;
+      color: var(--err);
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-align: center;
+    }
+
     @media (hover: hover) and (pointer: fine) {
       button:hover { background: var(--hover); }
       button.sleep:hover,
@@ -464,6 +504,12 @@
         <p id="status">Checking</p>
       </div>
     </header>
+    <section id="gate" class="gate" hidden>
+      <p class="now">Enter the code from this PC</p>
+      <input id="gate-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" aria-label="Pairing code">
+      <p id="gate-error" class="err" hidden>That code was rejected.</p>
+      <button type="button" id="gate-unlock">Unlock</button>
+    </section>
     <main id="keys-view">
       <p id="foreground" class="now" hidden></p>
       <section class="keys" aria-label="Shortcuts">
@@ -649,6 +695,10 @@
     const leftClick = document.querySelector("#left-click");
     const rightClick = document.querySelector("#right-click");
     const pointerButtons = [leftClick, rightClick];
+    const gate = document.querySelector("#gate");
+    const gateInput = document.querySelector("#gate-code");
+    const gateError = document.querySelector("#gate-error");
+    const gateUnlock = document.querySelector("#gate-unlock");
     let online = false;
     let busy = false;
     let sleeping = false;
@@ -667,11 +717,51 @@
       dot.className = "dot" + (mode === "on" ? " is-on" : mode === "bad" ? " is-bad" : "");
     }
 
+    function gateCode() {
+      return (localStorage.getItem("couchpilot-gate") || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    }
+
+    function formatGate(code) {
+      return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4, 8)}` : code;
+    }
+
+    function showGate(locked) {
+      const wasHidden = gate.hidden;
+      gate.hidden = !locked;
+      if (locked && wasHidden) gateInput.focus();
+    }
+
+    function lockControls() {
+      online = false;
+      showForeground("");
+      buttons.forEach((button) => { button.disabled = true; });
+      pointerButtons.forEach((button) => { button.disabled = true; });
+      boardKeys.forEach((button) => { button.disabled = true; });
+      windowList.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+      pad.classList.add("is-off");
+    }
+
+    const savedGate = gateCode();
+    if (savedGate) gateInput.value = formatGate(savedGate);
+
     async function request(url, options) {
+      const headers = new Headers(options && options.headers);
+      const code = gateCode();
+      if (code) headers.set("X-CouchPilot", code);
+      else headers.delete("X-CouchPilot");
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 5000);
       try {
-        return await fetch(url, { ...options, signal: ctrl.signal, cache: "no-store" });
+        const res = await fetch(url, {
+          method: options && options.method,
+          body: options && options.body,
+          headers,
+          signal: ctrl.signal,
+          cache: "no-store"
+        });
+        if (res.status === 401) showGate(true);
+        else if (res.ok) showGate(false);
+        return res;
       } finally {
         clearTimeout(timer);
       }
@@ -680,7 +770,17 @@
     async function refresh() {
       try {
         const res = await request("/api/status");
+        if (res.status === 401) {
+          lockControls();
+          setStatus("Locked", "bad");
+          if (gateCode()) {
+            gateError.textContent = "That code was rejected.";
+            gateError.hidden = false;
+          }
+          return;
+        }
         if (!res.ok) throw new Error("status");
+        gateError.hidden = true;
         const data = await res.json();
         const woke = !online;
         online = true;
@@ -711,6 +811,24 @@
         setStatus(sleeping ? "Asleep" : "No connection", sleeping ? "off" : "bad");
       }
     }
+
+    function saveGate() {
+      const code = gateInput.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+      if (code.length !== 8) {
+        gateError.textContent = "Enter the full code.";
+        gateError.hidden = false;
+        return;
+      }
+      localStorage.setItem("couchpilot-gate", code);
+      gateInput.value = formatGate(code);
+      gateError.hidden = true;
+      refresh();
+    }
+
+    gateUnlock.addEventListener("click", saveGate);
+    gateInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") saveGate();
+    });
 
     function resetSleep() {
       sleepArmed = false;
@@ -745,10 +863,7 @@
       try {
         const res = await request("/api/command", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CouchPilot": "1"
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action })
         });
         if (!res.ok) throw new Error("command");
@@ -893,9 +1008,7 @@
         windowEmpty.textContent = "Checking";
       }
       try {
-        const res = await request("/api/windows", {
-          headers: { "X-CouchPilot": "1" }
-        });
+        const res = await request("/api/windows");
         if (ticket !== windowsTicket || windowsView.hidden) return;
         if (!res.ok) throw new Error(await readError(res));
         const data = await res.json();
@@ -930,10 +1043,7 @@
       try {
         const res = await request("/api/windows", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CouchPilot": "1"
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id, action })
         });
         if (!res.ok) throw new Error(await readError(res));
@@ -996,10 +1106,7 @@
       const run = typeChain.then(async () => {
         const res = await request("/api/key", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CouchPilot": "1"
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body)
         });
         if (!res.ok) throw new Error("key");
@@ -1072,10 +1179,7 @@
     function sendPointer(body) {
       return request("/api/pointer", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CouchPilot": "1"
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
       }).then((res) => {
         if (!res.ok) throw new Error("pointer");

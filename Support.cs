@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
 
 namespace CouchPilot;
 
@@ -76,19 +78,89 @@ static class DataDir
 
         try
         {
-            // Users is S-1-5-32-545. The SID stays correct on non-English Windows.
+            // The signed-in account can write. The Users group (S-1-5-32-545) must not.
+            var sid = InteractiveUser.Sid();
+            if (string.IsNullOrEmpty(sid) || !RunIcacls($"\"{App.DataDir}\" /grant *{sid}:(OI)(CI)M"))
+                return;
+            RunIcacls($"\"{App.DataDir}\" /remove:g *S-1-5-32-545");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not limit the data folder to the signed-in account. {ex.Message}");
+        }
+    }
+
+    static bool RunIcacls(string arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo("icacls", arguments)
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false
+        });
+        return process is not null && process.WaitForExit(5000) && process.ExitCode == 0;
+    }
+}
+
+static class InteractiveUser
+{
+    public static string? Sid()
+    {
+        using var current = WindowsIdentity.GetCurrent();
+        if (!string.Equals(current.User?.Value, "S-1-5-18", StringComparison.Ordinal))
+            return current.User?.Value;
+
+        var session = WTSGetActiveConsoleSessionId();
+        if (session is 0 or 0xFFFFFFFF)
+            return null;
+        if (!WTSQueryUserToken(session, out var token))
+            return null;
+
+        try
+        {
+            using var identity = new WindowsIdentity(token);
+            return identity.User?.Value;
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern uint WTSGetActiveConsoleSessionId();
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    static extern bool WTSQueryUserToken(uint sessionId, out nint token);
+
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(nint handle);
+}
+
+static class FileAcl
+{
+    public static void Protect(string path)
+    {
+        try
+        {
+            // SYSTEM, Administrators, and this account. No access for other local accounts.
+            var user = InteractiveUser.Sid();
+            var grant = "*S-1-5-18:F *S-1-5-32-544:F";
+            if (!string.IsNullOrEmpty(user) && !string.Equals(user, "S-1-5-18", StringComparison.Ordinal))
+                grant += $" *{user}:M";
+
             using var process = Process.Start(new ProcessStartInfo(
                 "icacls",
-                $"\"{App.DataDir}\" /grant *S-1-5-32-545:(OI)(CI)M")
+                $"\"{path}\" /inheritance:r /grant:r {grant}")
             {
                 CreateNoWindow = true,
                 UseShellExecute = false
             });
-            process?.WaitForExit(5000);
+            if (process is null || !process.WaitForExit(5000) || process.ExitCode != 0)
+                Log.Write($"Could not lock down {Path.GetFileName(path)}.");
         }
         catch (Exception ex)
         {
-            Log.Write($"Could not share the data folder with signed-in users. {ex.Message}");
+            Log.Write($"Could not lock down {Path.GetFileName(path)}. {ex.Message}");
         }
     }
 }

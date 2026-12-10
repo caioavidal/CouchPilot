@@ -84,6 +84,8 @@ static class SiteCertificate
         var passPath = Path.Combine(App.DataDir, "ca.pass");
         if (File.Exists(pfx) && File.Exists(passPath))
         {
+            FileAcl.Protect(pfx);
+            FileAcl.Protect(passPath);
             var loaded = LoadPfx(File.ReadAllBytes(pfx), File.ReadAllText(passPath));
             if (loaded.HasPrivateKey && loaded.NotAfter > DateTime.UtcNow.AddDays(30))
                 return loaded;
@@ -102,6 +104,8 @@ static class SiteCertificate
         var exported = signed.Export(X509ContentType.Pfx, password);
         File.WriteAllText(passPath, password);
         File.WriteAllBytes(pfx, exported);
+        FileAcl.Protect(pfx);
+        FileAcl.Protect(passPath);
         return LoadPfx(exported, password);
     }
 
@@ -114,6 +118,8 @@ static class SiteCertificate
         if (File.Exists(pfx) && File.Exists(passPath) && File.Exists(namesPath)
             && File.ReadAllText(namesPath) == expected)
         {
+            FileAcl.Protect(pfx);
+            FileAcl.Protect(passPath);
             var loaded = LoadPfx(File.ReadAllBytes(pfx), File.ReadAllText(passPath));
             if (loaded.HasPrivateKey && loaded.NotAfter > DateTime.UtcNow.AddDays(14))
                 return loaded;
@@ -156,6 +162,8 @@ static class SiteCertificate
         File.WriteAllText(passPath, password);
         File.WriteAllText(namesPath, expected);
         File.WriteAllBytes(pfx, exported);
+        FileAcl.Protect(pfx);
+        FileAcl.Protect(passPath);
         return LoadPfx(exported, password);
     }
 

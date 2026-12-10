@@ -1,4 +1,4 @@
-const cacheName = "couchpilot-6";
+const cacheName = "couchpilot-7";
 const shell = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

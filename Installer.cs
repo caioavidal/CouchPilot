@@ -18,6 +18,7 @@ static class Installer
 
         StopExisting();
         DataDir.Ensure(grantUsers: true);
+        var pairingCode = Gate.Display;
         RemoveLegacy();
 
         if (!SamePath(sourceDir, destDir))
@@ -77,6 +78,10 @@ static class Installer
 
         var message = $"""
             CouchPilot is installed and will start at boot.
+
+            Pairing code: {pairingCode}
+
+            Enter that code on the phone. Run CouchPilot.exe code to see it again.
 
             On your phone, join the same Wi-Fi. Trust the certificate once at:
 
