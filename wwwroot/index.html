@@ -317,6 +317,41 @@
 
     #pad.is-drag { border-color: var(--primary); }
 
+    #gyro {
+      min-height: 3.15rem;
+      font-size: 1rem;
+    }
+
+    #gyro.is-on {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--pressed);
+    }
+
+    #gyro:disabled {
+      color: oklch(0.7 0 0);
+      background: oklch(0.16 0 0);
+      border-color: oklch(0.28 0 0);
+    }
+
+    .sensitivity {
+      display: flex;
+      flex-direction: column;
+      gap: 0.28rem;
+      margin: 0;
+      color: var(--mod);
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .sensitivity input {
+      width: 100%;
+      height: 1.7rem;
+      margin: 0;
+      accent-color: var(--primary);
+    }
+
     .clicks {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -672,6 +707,10 @@
     </section>
     <section id="pad-view" hidden>
       <button type="button" class="wide" id="close-pad">Keys</button>
+      <button type="button" id="gyro" aria-pressed="false">Gyro</button>
+      <label class="sensitivity">Sensitivity
+        <input id="sensitivity" type="range" min="0.5" max="1.5" step="0.05" value="1" aria-label="Gyro sensitivity">
+      </label>
       <div id="pad" role="application" aria-label="Mouse pad"></div>
       <div class="clicks">
         <button type="button" id="left-click">Left</button>
@@ -702,6 +741,7 @@
     const symbols = document.querySelector("#symbols");
     const boardKeys = [...boardView.querySelectorAll("[data-key], [data-mod]")];
     const pad = document.querySelector("#pad");
+    const gyroBtn = document.querySelector("#gyro");
     const leftClick = document.querySelector("#left-click");
     const rightClick = document.querySelector("#right-click");
     const pointerButtons = [leftClick, rightClick];
@@ -748,6 +788,7 @@
       showForeground("");
       buttons.forEach((button) => { button.disabled = true; });
       pointerButtons.forEach((button) => { button.disabled = true; });
+      gyroBtn.disabled = true;
       boardKeys.forEach((button) => { button.disabled = true; });
       windowList.querySelectorAll("button").forEach((button) => { button.disabled = true; });
       pad.classList.add("is-off");
@@ -801,6 +842,7 @@
         showForeground(data.process);
         buttons.forEach((button) => { button.disabled = false; });
         pointerButtons.forEach((button) => { button.disabled = false; });
+        gyroBtn.disabled = false;
         boardKeys.forEach((button) => { button.disabled = false; });
         windowList.querySelectorAll("button").forEach((button) => { button.disabled = windowBusy; });
         pad.classList.remove("is-off");
@@ -819,6 +861,7 @@
         showForeground("");
         buttons.forEach((button) => { button.disabled = true; });
         pointerButtons.forEach((button) => { button.disabled = true; });
+        gyroBtn.disabled = true;
         boardKeys.forEach((button) => { button.disabled = true; });
         windowList.querySelectorAll("button").forEach((button) => { button.disabled = true; });
         pad.classList.add("is-off");
@@ -904,6 +947,9 @@
       padView.hidden = name !== "pad";
       boardView.hidden = name !== "board";
       windowsView.hidden = name !== "windows";
+      aimLock = null;
+      if (name === "pad" && gyroOn) window.addEventListener("deviceorientation", onAim);
+      else window.removeEventListener("deviceorientation", onAim);
       if (name === "windows") loadWindows();
     }
 
@@ -1194,14 +1240,15 @@
     let dragPointer = null;
     let padDragged = false;
     let drainingPointer = false;
+    let pointerMisses = 0;
 
     function sendPointer(body) {
       return request("/api/pointer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        keepalive: true
-      }).then((res) => {
+        body: JSON.stringify(body)
+      }).then(async (res) => {
+        await res.body?.cancel();
         if (!res.ok) throw new Error("pointer");
       });
     }
@@ -1216,6 +1263,18 @@
 
     function enqueuePointer(body) {
       pointerQueue.push(body);
+      drainPointer();
+    }
+
+    function enqueueAim(yaw, pitch, recenter) {
+      const last = pointerQueue[pointerQueue.length - 1];
+      if (last && last.kind === "aim") {
+        last.yaw = yaw;
+        last.pitch = pitch;
+        last.recenter = last.recenter || recenter;
+      } else {
+        pointerQueue.push({ kind: "aim", yaw, pitch, recenter });
+      }
       drainPointer();
     }
 
@@ -1240,11 +1299,21 @@
           const body = pointerQueue.shift();
           try {
             await sendPointer(body);
+            if (pointerMisses && (body.kind === "aim" || body.kind === "move")) {
+              pointerMisses = 0;
+              if (status.textContent === "Couldn't run that") setStatus("Ready", "on");
+            }
           } catch {
+            if (body.kind === "aim" || body.kind === "move") {
+              pointerMisses += 1;
+              if (pointerMisses === 3) setStatus("Couldn't run that", "bad");
+              continue;
+            }
             pointerQueue.length = 0;
             holds.left.clear();
             holds.right.clear();
             syncHoldStyle();
+            pointerMisses = 0;
             if (body.kind !== "leftup" && body.kind !== "rightup") {
               setStatus("Couldn't run that", "bad");
               sendPointer({ kind: "leftup" }).catch(() => {});
@@ -1366,9 +1435,162 @@
 
     pad.addEventListener("pointerup", endPadPointer);
     pad.addEventListener("pointercancel", endPadPointer);
-    window.addEventListener("pagehide", () => releaseDrags());
+
+    const sensitivityInput = document.querySelector("#sensitivity");
+    const sensitivityDefault = 1;
+    let gyroOn = false;
+    let gyroPending = false;
+    let gyroMisses = 0;
+    let aimLock = null;
+    let gyroSensitivity = sensitivityDefault;
+
+    const savedSensitivity = Number(localStorage.getItem("couchpilot-sensitivity"));
+    if (Number.isFinite(savedSensitivity))
+      gyroSensitivity = Math.min(1.5, Math.max(0.5, savedSensitivity));
+    sensitivityInput.value = String(gyroSensitivity);
+    sensitivityInput.addEventListener("input", () => {
+      gyroSensitivity = Number(sensitivityInput.value);
+      localStorage.setItem("couchpilot-sensitivity", String(gyroSensitivity));
+      aimLock = null;
+    });
+
+    function screenAngle() {
+      const angle = screen.orientation && typeof screen.orientation.angle === "number"
+        ? screen.orientation.angle
+        : (window.orientation || 0);
+      return ((angle % 360) + 360) % 360;
+    }
+
+    function wrap180(deg) {
+      const turned = ((deg % 360) + 360) % 360;
+      return turned > 180 ? turned - 360 : turned;
+    }
+
+    function earthVector(alpha, beta, gamma, vector) {
+      const a = alpha * Math.PI / 180;
+      const b = beta * Math.PI / 180;
+      const g = gamma * Math.PI / 180;
+      let x = vector[0] * Math.cos(g) + vector[2] * Math.sin(g);
+      let y = vector[1];
+      let z = -vector[0] * Math.sin(g) + vector[2] * Math.cos(g);
+      const y2 = y * Math.cos(b) - z * Math.sin(b);
+      const z2 = y * Math.sin(b) + z * Math.cos(b);
+      y = y2;
+      z = z2;
+      return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a), z];
+    }
+
+    function pointingVector(alpha, beta, gamma) {
+      const angle = screenAngle();
+      if (angle === 90) return earthVector(alpha, beta, gamma, [-1, 0, 0]);
+      if (angle === 180) return earthVector(alpha, beta, gamma, [0, -1, 0]);
+      if (angle === 270) return earthVector(alpha, beta, gamma, [1, 0, 0]);
+      return earthVector(alpha, beta, gamma, [0, 1, 0]);
+    }
+
+    function vectorAim(vector) {
+      const horizontal = Math.hypot(vector[0], vector[1]);
+      return {
+        horizontal,
+        heading: Math.atan2(vector[0], vector[1]) * 180 / Math.PI,
+        elevation: Math.atan2(vector[2], Math.max(horizontal, 0.0001)) * 180 / Math.PI
+      };
+    }
+
+    function onAim(event) {
+      const paused = !gyroOn || padView.hidden || document.visibilityState === "hidden"
+        || leftClick.disabled || padPointers.size > 0 || buttonPointer.size > 0;
+      if (paused) {
+        aimLock = null;
+        return;
+      }
+      if (event.alpha == null || event.beta == null || event.gamma == null) {
+        gyroMisses += 1;
+        if (gyroMisses === 8) setStatus("Gyro isn't available", "bad");
+        return;
+      }
+      gyroMisses = 0;
+      const tip = vectorAim(pointingVector(event.alpha, event.beta, event.gamma));
+      const back = vectorAim(earthVector(event.alpha, event.beta, event.gamma, [0, 0, -1]));
+      const axis = aimLock ? aimLock.axis : (tip.horizontal >= back.horizontal ? "tip" : "back");
+      const aim = axis === "tip" ? tip : back;
+      if (aim.horizontal < 0.2) return;
+      if (!aimLock) {
+        aimLock = { axis, heading: aim.heading, elevation: aim.elevation, yaw: 0, pitch: 0, sentYaw: 0, sentPitch: 0 };
+        enqueueAim(0, 0, true);
+        return;
+      }
+      const yaw = wrap180(aim.heading - aimLock.heading);
+      const pitch = aim.elevation - aimLock.elevation;
+      const dyaw = wrap180(yaw - aimLock.yaw);
+      const dpitch = pitch - aimLock.pitch;
+      const delta = Math.hypot(dyaw, dpitch);
+      const gain = delta < 0.4 ? 0.08 : 0.45;
+      aimLock.yaw = wrap180(aimLock.yaw + dyaw * gain);
+      aimLock.pitch += dpitch * gain;
+      const moved = Math.hypot(wrap180(aimLock.yaw - aimLock.sentYaw), aimLock.pitch - aimLock.sentPitch);
+      if (moved < 0.15) return;
+      aimLock.sentYaw = aimLock.yaw;
+      aimLock.sentPitch = aimLock.pitch;
+      enqueueAim(aimLock.yaw * gyroSensitivity, aimLock.pitch * gyroSensitivity, false);
+    }
+
+    function paintGyro(on) {
+      gyroOn = on;
+      aimLock = null;
+      gyroBtn.classList.toggle("is-on", on);
+      gyroBtn.textContent = on ? "Gyro on" : "Gyro";
+      gyroBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+
+    async function setGyro(on) {
+      if (gyroPending || on === gyroOn) return;
+      if (!on) {
+        window.removeEventListener("deviceorientation", onAim);
+        paintGyro(false);
+        return;
+      }
+      if (!window.isSecureContext || !window.DeviceOrientationEvent) {
+        setStatus("Gyro isn't available", "bad");
+        return;
+      }
+      gyroPending = true;
+      try {
+        const asks = [];
+        if (typeof DeviceOrientationEvent.requestPermission === "function")
+          asks.push(DeviceOrientationEvent.requestPermission());
+        if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === "function")
+          asks.push(DeviceMotionEvent.requestPermission());
+        const states = await Promise.all(asks);
+        if (states.some((state) => state !== "granted")) {
+          setStatus("Gyro was blocked", "bad");
+          return;
+        }
+        gyroMisses = 0;
+        aimLock = null;
+        window.addEventListener("deviceorientation", onAim);
+        paintGyro(true);
+      } catch {
+        setStatus("Gyro was blocked", "bad");
+      } finally {
+        gyroPending = false;
+      }
+    }
+
+    gyroBtn.addEventListener("click", () => {
+      if (gyroBtn.disabled) return;
+      setGyro(!gyroOn);
+    });
+
+    window.addEventListener("pagehide", () => {
+      releaseDrags();
+      aimLock = null;
+    });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") releaseDrags();
+      if (document.visibilityState === "hidden") {
+        releaseDrags();
+        aimLock = null;
+      }
     });
 
     refresh();

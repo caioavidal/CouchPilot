@@ -180,6 +180,9 @@ static class AgentServer
                     case "move":
                         MouseSender.Move(body!.Dx, body.Dy);
                         break;
+                    case "aim":
+                        MouseSender.Aim(body!.Yaw, body.Pitch, body.Recenter);
+                        break;
                     case "left":
                         MouseSender.Click(right: false);
                         break;
@@ -348,6 +351,6 @@ static class AgentServer
 
     sealed record CommandBody(string? Action);
     sealed record KeyBody(string? Key, bool? Shift, bool? Ctrl, bool? Alt);
-    sealed record PointerBody(string? Kind, int Dx, int Dy);
+    sealed record PointerBody(string? Kind, int Dx, int Dy, double Yaw = 0, double Pitch = 0, bool Recenter = false);
     sealed record WindowBody(string? Id, string? Action);
 }

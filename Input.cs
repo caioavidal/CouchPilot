@@ -276,11 +276,23 @@ static class MouseSender
     const uint RightDown = 0x0008;
     const uint RightUp = 0x0010;
 
+    const uint AbsoluteFlag = 0x8000;
+    const uint VirtualDeskFlag = 0x4000;
+
     static readonly Lock Gate = new();
     static bool leftHeld;
     static bool rightHeld;
     static long leftAt;
     static long rightAt;
+    static bool aiming;
+    static int aimOriginX;
+    static int aimOriginY;
+    static int aimLeft;
+    static int aimTop;
+    static int aimRight;
+    static int aimBottom;
+    static int aimSentX = int.MinValue;
+    static int aimSentY = int.MinValue;
 
     public static void Move(int dx, int dy)
     {
@@ -305,6 +317,37 @@ static class MouseSender
                 dx -= stepX;
                 dy -= stepY;
             }
+        }
+    }
+
+    public static void Aim(double yaw, double pitch, bool recenter)
+    {
+        yaw = Math.Clamp(yaw, -80, 80);
+        pitch = Math.Clamp(pitch, -80, 80);
+
+        if (Commands.DryRun)
+        {
+            Log.Write($"Dry run: aim {yaw:0.0},{pitch:0.0}");
+            return;
+        }
+
+        lock (Gate)
+        {
+            if (recenter || !aiming)
+                CaptureAim();
+
+            var width = Math.Max(1, aimRight - aimLeft);
+            var scale = width / 46.0;
+            var x = (int)Math.Round(aimOriginX + yaw * scale);
+            var y = (int)Math.Round(aimOriginY - pitch * scale);
+            x = Math.Clamp(x, aimLeft, Math.Max(aimLeft, aimRight - 1));
+            y = Math.Clamp(y, aimTop, Math.Max(aimTop, aimBottom - 1));
+            if (x == aimSentX && y == aimSentY)
+                return;
+
+            aimSentX = x;
+            aimSentY = y;
+            Place(x, y);
         }
     }
 
@@ -369,6 +412,56 @@ static class MouseSender
             Thread.Sleep((int)(30 - elapsed));
     }
 
+    static void CaptureAim()
+    {
+        aiming = true;
+        aimSentX = int.MinValue;
+        aimSentY = int.MinValue;
+        if (!GetCursorPos(out var point))
+            point = new POINT();
+
+        aimOriginX = point.X;
+        aimOriginY = point.Y;
+        var monitor = MonitorFromPoint(point, 2);
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (monitor != 0 && GetMonitorInfo(monitor, ref info))
+        {
+            aimLeft = info.rcMonitor.Left;
+            aimTop = info.rcMonitor.Top;
+            aimRight = info.rcMonitor.Right;
+            aimBottom = info.rcMonitor.Bottom;
+        }
+        else
+        {
+            aimLeft = GetSystemMetrics(76);
+            aimTop = GetSystemMetrics(77);
+            aimRight = aimLeft + GetSystemMetrics(78);
+            aimBottom = aimTop + GetSystemMetrics(79);
+        }
+
+        if (aimRight <= aimLeft || aimBottom <= aimTop)
+        {
+            aimLeft = 0;
+            aimTop = 0;
+            aimRight = 1920;
+            aimBottom = 1080;
+        }
+    }
+
+    static void Place(int x, int y)
+    {
+        var left = GetSystemMetrics(76);
+        var top = GetSystemMetrics(77);
+        var width = GetSystemMetrics(78);
+        var height = GetSystemMetrics(79);
+        if (width <= 1 || height <= 1)
+            return;
+
+        var nx = (int)Math.Round((x - left) * 65535.0 / (width - 1));
+        var ny = (int)Math.Round((y - top) * 65535.0 / (height - 1));
+        Send(Math.Clamp(nx, 0, 65535), Math.Clamp(ny, 0, 65535), MoveFlag | AbsoluteFlag | VirtualDeskFlag);
+    }
+
     static void Send(int dx, int dy, uint flags)
     {
         var input = new MOUSEINPUT
@@ -390,6 +483,43 @@ static class MouseSender
 
     [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
     static extern uint SendMouse(uint nInputs, MOUSEINPUT[] inputs, int cbSize);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool GetCursorPos(out POINT point);
+
+    [DllImport("user32.dll")]
+    static extern nint MonitorFromPoint(POINT point, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    static extern bool GetMonitorInfo(nint monitor, ref MONITORINFO info);
+
+    [DllImport("user32.dll")]
+    static extern int GetSystemMetrics(int index);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
 
     [StructLayout(LayoutKind.Explicit, Size = 40)]
     struct MOUSEINPUT
