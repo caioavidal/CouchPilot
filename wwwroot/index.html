@@ -234,6 +234,18 @@
 
     .wide { margin-top: 0.15rem; }
 
+    button.back {
+      align-self: flex-start;
+      width: 3.15rem;
+      min-height: 3.15rem;
+      padding: 0;
+    }
+
+    button.back svg {
+      width: 1.35rem;
+      height: 1.35rem;
+    }
+
     .power { margin-top: 1.85rem; }
 
     .tools {
@@ -589,7 +601,7 @@
       </div>
     </main>
     <section id="board-view" hidden aria-label="Keyboard">
-      <button type="button" class="wide" id="close-board">Keys</button>
+      <button type="button" class="back" id="close-board" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="board" id="letters">
         <div class="board-row">
           <button type="button" data-key="1">1</button>
@@ -706,7 +718,7 @@
       </div>
     </section>
     <section id="pad-view" hidden>
-      <button type="button" class="wide" id="close-pad">Keys</button>
+      <button type="button" class="back" id="close-pad" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button type="button" id="gyro" aria-pressed="false">Gyro</button>
       <label class="sensitivity">Sensitivity
         <input id="sensitivity" type="range" min="0.5" max="1.5" step="0.05" value="1" aria-label="Gyro sensitivity">
@@ -718,7 +730,7 @@
       </div>
     </section>
     <section id="windows-view" hidden aria-label="Processes">
-      <button type="button" class="wide" id="close-windows">Keys</button>
+      <button type="button" class="back" id="close-windows" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <p id="window-empty" class="window-empty" hidden>Nothing open</p>
       <ul id="window-list" class="window-list" aria-label="Open windows"></ul>
     </section>
