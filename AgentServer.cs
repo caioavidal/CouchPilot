@@ -94,6 +94,7 @@ static class AgentServer
         {
             ok = true,
             host = Environment.MachineName,
+            process = VisibleWindows.ForegroundName(),
             lastError = RuntimeState.RecentError()
         }));
 
@@ -172,6 +173,45 @@ static class AgentServer
                         return Results.Json(new { ok = false, error = "Unknown command." }, statusCode: 400);
                 }
 
+                return Results.Json(new { ok = true });
+            }
+            catch (Exception ex)
+            {
+                var message = Friendly(ex);
+                RuntimeState.Fail(message);
+                return Results.Json(new { ok = false, error = message }, statusCode: 500);
+            }
+        });
+
+        app.MapGet("/api/windows", (HttpContext context) =>
+        {
+            if (context.Request.Headers[App.HeaderName] != "1")
+                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+
+            try
+            {
+                return Results.Json(new { ok = true, windows = VisibleWindows.List() });
+            }
+            catch (Exception ex)
+            {
+                var message = Friendly(ex);
+                RuntimeState.Fail(message);
+                return Results.Json(new { ok = false, error = message }, statusCode: 500);
+            }
+        });
+
+        app.MapPost("/api/windows", (HttpContext context, WindowBody? body) =>
+        {
+            if (context.Request.Headers[App.HeaderName] != "1")
+                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+
+            var action = body?.Action?.Trim().ToLowerInvariant() ?? "";
+            if (action is not ("focus" or "close" or "force"))
+                return Results.Json(new { ok = false, error = "Unknown command." }, statusCode: 400);
+
+            try
+            {
+                VisibleWindows.Act(body?.Id, action);
                 return Results.Json(new { ok = true });
             }
             catch (Exception ex)
@@ -280,4 +320,5 @@ static class AgentServer
     sealed record CommandBody(string? Action);
     sealed record KeyBody(string? Key, bool? Shift, bool? Ctrl, bool? Alt);
     sealed record PointerBody(string? Kind, int Dx, int Dy);
+    sealed record WindowBody(string? Id, string? Action);
 }

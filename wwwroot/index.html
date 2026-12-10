@@ -118,6 +118,20 @@
 
     #status.is-bad { color: var(--err); }
 
+    .now {
+      margin: 0;
+      min-width: 0;
+      color: var(--mod);
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      line-height: 1.2;
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .dot {
       width: 0.5rem;
       height: 0.5rem;
@@ -228,6 +242,8 @@
       gap: 0.55rem;
     }
 
+    .tools .span { grid-column: 1 / -1; }
+
     #board-view,
     #pad-view {
       display: flex;
@@ -238,6 +254,7 @@
     #keys-view[hidden],
     #pad-view[hidden],
     #board-view[hidden],
+    #windows-view[hidden],
     .board[hidden] { display: none; }
 
     .board {
@@ -304,12 +321,6 @@
       gap: 0.55rem;
     }
 
-    button.chord {
-      flex-direction: row;
-      gap: 0.45rem;
-      min-height: 3.7rem;
-    }
-
     button.sleep {
       width: 100%;
       min-height: 3.7rem;
@@ -328,9 +339,114 @@
       outline-offset: 3px;
     }
 
+    #windows-view {
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+
+    .window-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .window-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      min-width: 0;
+      padding: 0.75rem 0.7rem 0.7rem;
+      border: 1px solid var(--shell-edge);
+      border-radius: 16px;
+      background: oklch(0.1 0 0);
+    }
+
+    .window-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 0.12rem;
+      min-width: 0;
+    }
+
+    .window-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+    }
+
+    .window-name {
+      margin: 0;
+      color: var(--mod);
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .window-empty {
+      margin: 0.35rem 0 0;
+      text-align: center;
+      color: var(--mod);
+      font-size: 0.95rem;
+    }
+
+    .window-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.2fr;
+      gap: 0.4rem;
+    }
+
+    .window-actions button {
+      min-height: 2.85rem;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      line-height: 1.1;
+      box-shadow:
+        inset 0 1px 0 oklch(1 0 0 / 0.14),
+        0 2px 0 var(--skirt),
+        0 8px 12px -10px oklch(0 0 0 / 0.95);
+    }
+
+    .window-actions button:active {
+      transform: translateY(2px);
+    }
+
+    #windows-view button.force {
+      background: linear-gradient(180deg, var(--sleep-top), var(--sleep) 46%);
+      color: var(--sleep-ink);
+      border-color: var(--sleep-edge);
+      box-shadow:
+        inset 0 1px 0 oklch(1 0 0 / 0.1),
+        0 2px 0 var(--sleep-skirt),
+        0 8px 12px -10px oklch(0 0 0 / 0.95);
+    }
+
+    #windows-view button.force.is-armed {
+      border-color: var(--sleep-ring);
+      outline: 2px solid var(--sleep-ring);
+      outline-offset: 2px;
+    }
+
+    #windows-view button.force:disabled {
+      color: oklch(0.7 0 0);
+      background: oklch(0.16 0 0);
+      border-color: oklch(0.28 0 0);
+      box-shadow: none;
+    }
+
     @media (hover: hover) and (pointer: fine) {
       button:hover { background: var(--hover); }
-      button.sleep:hover { background: var(--sleep-top); }
+      button.sleep:hover,
+      #windows-view button.force:hover { background: var(--sleep-top); }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -349,11 +465,14 @@
       </div>
     </header>
     <main id="keys-view">
+      <p id="foreground" class="now" hidden></p>
       <section class="keys" aria-label="Shortcuts">
         <button type="button" data-action="esc">Esc</button>
+        <button type="button" data-action="enter">Enter</button>
         <button type="button" data-action="alt-tab" aria-label="Alt Tab"><span class="mod">Alt</span>Tab</button>
         <button type="button" data-action="alt-f4" aria-label="Alt F4"><span class="mod">Alt</span>F4</button>
         <button type="button" data-action="win-d" aria-label="Win D"><span class="mod">Win</span>D</button>
+        <button type="button" data-action="ctrl-g" aria-label="Ctrl G"><span class="mod">Ctrl</span>G</button>
       </section>
       <section class="fkeys" aria-label="Function keys">
         <button type="button" data-action="f1">F1</button>
@@ -369,11 +488,10 @@
         <button type="button" data-action="f11">F11</button>
         <button type="button" data-action="f12">F12</button>
       </section>
-      <button type="button" class="wide chord" data-action="ctrl-g" aria-label="Ctrl G"><span class="mod">Ctrl</span>G</button>
-      <button type="button" class="wide" data-action="enter">Enter</button>
       <div class="tools">
         <button type="button" id="open-board">Keyboard</button>
         <button type="button" id="open-pad">Mouse</button>
+        <button type="button" class="span" id="open-windows">Processes</button>
       </div>
       <div class="power">
         <button type="button" class="sleep" id="sleep" data-action="sleep">Sleep</button>
@@ -504,10 +622,16 @@
         <button type="button" id="right-click">Right</button>
       </div>
     </section>
+    <section id="windows-view" hidden aria-label="Processes">
+      <button type="button" class="wide" id="close-windows">Keys</button>
+      <p id="window-empty" class="window-empty" hidden>Nothing open</p>
+      <ul id="window-list" class="window-list" aria-label="Open windows"></ul>
+    </section>
   </div>
   <noscript><p style="text-align:center">This page needs JavaScript to send commands.</p></noscript>
   <script>
     const host = document.querySelector("#host");
+    const foreground = document.querySelector("#foreground");
     const status = document.querySelector("#status");
     const dot = document.querySelector("#dot");
     const buttons = [...document.querySelectorAll("[data-action]")];
@@ -515,6 +639,9 @@
     const keysView = document.querySelector("#keys-view");
     const padView = document.querySelector("#pad-view");
     const boardView = document.querySelector("#board-view");
+    const windowsView = document.querySelector("#windows-view");
+    const windowList = document.querySelector("#window-list");
+    const windowEmpty = document.querySelector("#window-empty");
     const letters = document.querySelector("#letters");
     const symbols = document.querySelector("#symbols");
     const boardKeys = [...boardView.querySelectorAll("[data-key], [data-mod]")];
@@ -527,6 +654,12 @@
     let sleeping = false;
     let sleepArmed = false;
     let sleepTimer = 0;
+
+    function showForeground(name) {
+      const text = (name || "").trim();
+      foreground.textContent = text ? `Current process: ${text}` : "";
+      foreground.hidden = text.length === 0;
+    }
 
     function setStatus(text, mode) {
       status.textContent = text;
@@ -552,9 +685,11 @@
         const woke = !online;
         online = true;
         host.textContent = data.host || "This PC";
+        showForeground(data.process);
         buttons.forEach((button) => { button.disabled = false; });
         pointerButtons.forEach((button) => { button.disabled = false; });
         boardKeys.forEach((button) => { button.disabled = false; });
+        windowList.querySelectorAll("button").forEach((button) => { button.disabled = windowBusy; });
         pad.classList.remove("is-off");
         if (data.lastError) {
           sleeping = false;
@@ -567,9 +702,11 @@
         }
       } catch {
         online = false;
+        showForeground("");
         buttons.forEach((button) => { button.disabled = true; });
         pointerButtons.forEach((button) => { button.disabled = true; });
         boardKeys.forEach((button) => { button.disabled = true; });
+        windowList.querySelectorAll("button").forEach((button) => { button.disabled = true; });
         pad.classList.add("is-off");
         setStatus(sleeping ? "Asleep" : "No connection", sleeping ? "off" : "bad");
       }
@@ -632,15 +769,186 @@
 
     function showView(name) {
       stopHold();
+      if (name !== "windows") clearForce();
       keysView.hidden = name !== "keys";
       padView.hidden = name !== "pad";
       boardView.hidden = name !== "board";
+      windowsView.hidden = name !== "windows";
+      if (name === "windows") loadWindows();
     }
 
     document.querySelector("#open-pad").addEventListener("click", () => showView("pad"));
     document.querySelector("#close-pad").addEventListener("click", () => showView("keys"));
     document.querySelector("#open-board").addEventListener("click", () => showView("board"));
     document.querySelector("#close-board").addEventListener("click", () => showView("keys"));
+    document.querySelector("#open-windows").addEventListener("click", () => showView("windows"));
+    document.querySelector("#close-windows").addEventListener("click", () => showView("keys"));
+
+    let lastWindows = [];
+    let windowsTicket = 0;
+    let windowBusy = false;
+    let forceId = "";
+    let forceTimer = 0;
+    let paintedKey = "";
+    let windowStatusTimer = 0;
+
+    function showWindowStatus(text) {
+      clearTimeout(windowStatusTimer);
+      setStatus(text, "on");
+      windowStatusTimer = setTimeout(() => {
+        if (online && !windowBusy && status.textContent === text) setStatus("Ready", "on");
+      }, 900);
+    }
+
+    function clearForce() {
+      forceId = "";
+      clearTimeout(forceTimer);
+    }
+
+    function armForce(id) {
+      forceId = id;
+      clearTimeout(forceTimer);
+      forceTimer = setTimeout(() => {
+        forceId = "";
+        paintWindows(lastWindows);
+      }, 3000);
+      paintWindows(lastWindows);
+    }
+
+    function windowButton(item, action, label) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.windowAction = action;
+      button.dataset.windowId = item.id;
+      button.textContent = label;
+      const name = item.title || "window";
+      button.setAttribute("aria-label", `${label} ${name}`);
+      if (action === "force") button.className = "force";
+      if (!online || windowBusy) button.disabled = true;
+      if (action === "force" && forceId === item.id) {
+        button.textContent = "Sure?";
+        button.classList.add("is-armed");
+        button.setAttribute("aria-label", `Tap again to force close ${name}`);
+      }
+      return button;
+    }
+
+    function windowRow(item) {
+      const row = document.createElement("li");
+      row.className = "window-item";
+
+      const copy = document.createElement("div");
+      copy.className = "window-copy";
+
+      const title = document.createElement("p");
+      title.className = "window-title";
+      title.textContent = item.title || "Untitled";
+
+      const name = document.createElement("p");
+      name.className = "window-name";
+      name.textContent = item.name || "";
+      if (!item.name || item.name.localeCompare(item.title || "", undefined, { sensitivity: "accent" }) === 0)
+        name.hidden = true;
+
+      copy.append(title, name);
+
+      const actions = document.createElement("div");
+      actions.className = "window-actions";
+      actions.append(
+        windowButton(item, "focus", "Open"),
+        windowButton(item, "close", "Close"),
+        windowButton(item, "force", "Force close")
+      );
+
+      row.append(copy, actions);
+      return row;
+    }
+
+    function paintWindows(items) {
+      if (forceId && !items.some((item) => item.id === forceId))
+        clearForce();
+      const key = items.map((item) => `${item.id}\0${item.title}\0${item.name}`).join("\n")
+        + `|${forceId}|${windowBusy}|${online}`;
+      if (key === paintedKey) return;
+      paintedKey = key;
+      windowList.replaceChildren(...items.map(windowRow));
+      const empty = items.length === 0;
+      windowEmpty.hidden = !empty;
+      if (empty) windowEmpty.textContent = "Nothing open";
+    }
+
+    async function readError(res) {
+      try {
+        const data = await res.json();
+        if (data && data.error) return data.error;
+      } catch { /* keep the generic line */ }
+      return "Couldn't run that";
+    }
+
+    async function loadWindows() {
+      if (windowsView.hidden) return;
+      const ticket = ++windowsTicket;
+      if (lastWindows.length === 0 && paintedKey === "") {
+        windowEmpty.hidden = false;
+        windowEmpty.textContent = "Checking";
+      }
+      try {
+        const res = await request("/api/windows", {
+          headers: { "X-CouchPilot": "1" }
+        });
+        if (ticket !== windowsTicket || windowsView.hidden) return;
+        if (!res.ok) throw new Error(await readError(res));
+        const data = await res.json();
+        if (ticket !== windowsTicket || windowsView.hidden) return;
+        lastWindows = Array.isArray(data.windows) ? data.windows : [];
+        paintWindows(lastWindows);
+        if (status.textContent === "Couldn't load processes") setStatus("Ready", "on");
+      } catch (err) {
+        if (ticket !== windowsTicket || windowsView.hidden) return;
+        setStatus(err.message || "Couldn't load processes", "bad");
+        if (lastWindows.length === 0) {
+          windowEmpty.hidden = false;
+          windowEmpty.textContent = "Couldn't load processes";
+        }
+      }
+    }
+
+    windowList.addEventListener("click", async (event) => {
+      const button = event.target.closest("button[data-window-action]");
+      if (!button || button.disabled || windowBusy) return;
+      const action = button.dataset.windowAction;
+      const id = button.dataset.windowId;
+      if (action === "force" && forceId !== id) {
+        armForce(id);
+        return;
+      }
+
+      clearForce();
+      windowBusy = true;
+      paintWindows(lastWindows);
+      const done = action === "focus" ? "Opened" : action === "close" ? "Closing" : "Closed";
+      try {
+        const res = await request("/api/windows", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CouchPilot": "1"
+          },
+          body: JSON.stringify({ id, action })
+        });
+        if (!res.ok) throw new Error(await readError(res));
+        showWindowStatus(done);
+        if (action !== "focus") {
+          await new Promise((resolve) => setTimeout(resolve, action === "force" ? 350 : 600));
+          await loadWindows();
+        }
+      } catch (err) {
+        setStatus(err.message || "Couldn't run that", "bad");
+      } finally {
+        windowBusy = false;
+        if (!windowsView.hidden) paintWindows(lastWindows);
+      }
+    });
 
     const mods = { shift: "off", ctrl: "off", alt: "off" };
     let typeChain = Promise.resolve();
@@ -837,6 +1145,10 @@
 
     refresh();
     setInterval(refresh, 4000);
+    setInterval(() => {
+      if (windowsView.hidden || forceId || windowBusy) return;
+      loadWindows();
+    }, 3000);
     if (window.isSecureContext && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").then(() => {
         if (navigator.serviceWorker.controller) return;
