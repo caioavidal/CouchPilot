@@ -1,9 +1,10 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-namespace PcCommand;
+namespace CouchPilot;
 
 static class AgentServer
 {
@@ -26,13 +27,51 @@ static class AgentServer
             Args = [],
             ContentRootPath = App.ExeDir
         });
-        builder.WebHost.UseUrls($"http://0.0.0.0:{App.Port}");
+        var cert = SiteCertificate.TryLoad();
+        App.Https = cert is not null;
+        var setup = App.Https && PortFree(App.SetupPort);
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            if (cert is not null)
+            {
+                var chain = new System.Security.Cryptography.X509Certificates.X509Certificate2Collection();
+                if (SiteCertificate.Authority is not null)
+                    chain.Add(SiteCertificate.Authority);
+                options.ListenAnyIP(App.Port, listen => listen.UseHttps(new Microsoft.AspNetCore.Server.Kestrel.Https.HttpsConnectionAdapterOptions
+                {
+                    ServerCertificate = cert,
+                    ServerCertificateChain = chain
+                }));
+            }
+            else
+                options.ListenAnyIP(App.Port);
+
+            if (setup)
+                options.ListenAnyIP(App.SetupPort);
+        });
         builder.Logging.ClearProviders();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
+            if (setup && !context.Request.IsHttps)
+            {
+                context.Response.Headers["Cache-Control"] = "no-store";
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                if (context.Request.Path.Equals("/ca.cer", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Response.ContentType = "application/x-x509-ca-cert";
+                    context.Response.Headers.ContentDisposition = "attachment; filename=\"CouchPilot.cer\"";
+                    await context.Response.Body.WriteAsync(SiteCertificate.CaDer);
+                    return;
+                }
+
+                context.Response.ContentType = "text/html; charset=utf-8";
+                await context.Response.WriteAsync(SiteCertificate.SetupPage(context.Request.Host.Host));
+                return;
+            }
+
             context.Response.Headers["Content-Security-Policy"] =
                 "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -41,13 +80,16 @@ static class AgentServer
             await next();
         });
 
-        app.MapGet("/", () => Results.Content(Page(), "text/html; charset=utf-8"));
+        app.MapGet("/", () => Results.Content(Html, "text/html; charset=utf-8"));
         app.MapGet("/manifest.webmanifest", Manifest);
         app.MapGet("/sw.js", () => Results.Content(LoadText("sw.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/icon-192.png", () => Results.File(LoadBytes("icon-192.png"), "image/png"));
         app.MapGet("/icon-512.png", () => Results.File(LoadBytes("icon-512.png"), "image/png"));
         app.MapGet("/apple-touch-icon.png", () => Results.File(LoadBytes("apple-touch-icon.png"), "image/png"));
         app.MapGet("/favicon.ico", () => Results.File(LoadBytes("icon-192.png"), "image/png"));
+        app.MapGet("/ca.cer", () => SiteCertificate.CaDer.Length == 0
+            ? Results.NotFound()
+            : Results.File(SiteCertificate.CaDer, "application/x-x509-ca-cert", "CouchPilot.cer"));
         app.MapGet("/api/status", () => Results.Json(new
         {
             ok = true,
@@ -78,6 +120,25 @@ static class AgentServer
             try
             {
                 Commands.Run(action);
+                return Results.Json(new { ok = true });
+            }
+            catch (Exception ex)
+            {
+                var message = Friendly(ex);
+                RuntimeState.Fail(message);
+                return Results.Json(new { ok = false, error = message }, statusCode: 500);
+            }
+        });
+
+        app.MapPost("/api/key", (HttpContext context, KeyBody? body) =>
+        {
+            if (context.Request.Headers[App.HeaderName] != "1")
+                return Results.Json(new { ok = false, error = "Rejected." }, statusCode: 400);
+
+            try
+            {
+                if (!Typing.TrySend(body?.Key, body?.Shift == true, body?.Ctrl == true, body?.Alt == true))
+                    return Results.Json(new { ok = false, error = "Unknown command." }, statusCode: 400);
                 return Results.Json(new { ok = true });
             }
             catch (Exception ex)
@@ -136,6 +197,7 @@ static class AgentServer
 
         try
         {
+            using var names = LocalNames.Start();
             app.Run();
             return 0;
         }
@@ -146,19 +208,32 @@ static class AgentServer
         }
     }
 
+    static bool PortFree(int port)
+    {
+        try
+        {
+            using var listener = new TcpListener(IPAddress.Any, port);
+            listener.Start();
+            listener.Stop();
+            return true;
+        }
+        catch
+        {
+            Log.Write($"Port {port} is already in use, so the certificate page was not started.");
+            return false;
+        }
+    }
+
     static string Friendly(Exception ex) =>
         ex is InvalidOperationException ? ex.Message : "The PC could not run that command.";
-
-    static string Page() =>
-        Html.Replace("%%HOST%%", WebUtility.HtmlEncode(HostLabel()), StringComparison.Ordinal);
 
     static IResult Manifest()
     {
         var json = JsonSerializer.Serialize(new
         {
             id = "/",
-            name = "Remote PC Command",
-            short_name = HostLabel(),
+            name = "CouchPilot",
+            short_name = "CouchPilot",
             start_url = "/",
             scope = "/",
             display = "standalone",
@@ -173,12 +248,6 @@ static class AgentServer
             }
         });
         return Results.Content(json, "application/manifest+json; charset=utf-8");
-    }
-
-    static string HostLabel()
-    {
-        var name = Environment.MachineName.Trim();
-        return name.Length == 0 ? "Remote PC" : name;
     }
 
     static string LoadText(string name)
@@ -209,5 +278,6 @@ static class AgentServer
     static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
 
     sealed record CommandBody(string? Action);
+    sealed record KeyBody(string? Key, bool? Shift, bool? Ctrl, bool? Alt);
     sealed record PointerBody(string? Kind, int Dx, int Dy);
 }

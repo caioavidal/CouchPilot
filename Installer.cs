@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 
-namespace PcCommand;
+namespace CouchPilot;
 
 static class Installer
 {
@@ -13,10 +14,11 @@ static class Installer
 
         var sourceDir = App.ExeDir;
         var destDir = App.InstallDir;
-        var destExe = Path.Combine(destDir, "PcCommand.exe");
+        var destExe = Path.Combine(destDir, "CouchPilot.exe");
 
         StopExisting();
         DataDir.Ensure(grantUsers: true);
+        RemoveLegacy();
 
         if (!SamePath(sourceDir, destDir))
         {
@@ -47,27 +49,44 @@ static class Installer
 
         Run("netsh", "advfirewall firewall delete rule name=\"PC Command\"");
         Run("netsh", $"advfirewall firewall delete rule name=\"{App.FirewallRule}\"");
+        Run("netsh", $"advfirewall firewall delete rule name=\"{App.SetupRule}\"");
+        Run("netsh", $"advfirewall firewall delete rule name=\"{App.NameRule}\"");
         var (firewall, firewallText) = Run("netsh",
             $"advfirewall firewall add rule name=\"{App.FirewallRule}\" dir=in action=allow protocol=TCP localport={App.Port} remoteip=localsubnet");
         if (firewall != 0)
             Log.Write($"Firewall rule was not added. {firewallText}");
+        Run("netsh",
+            $"advfirewall firewall add rule name=\"{App.SetupRule}\" dir=in action=allow protocol=TCP localport={App.SetupPort} remoteip=localsubnet");
+        Run("netsh",
+            $"advfirewall firewall add rule name=\"{App.NameRule}\" dir=in action=allow protocol=UDP localport=5353 remoteip=localsubnet");
 
         var (started, startText) = Run("sc.exe", $"start {App.ServiceName}");
         if (started != 0 && started != 1056)
             return Fail(quiet, $"The service did not start. {startText}");
 
         Thread.Sleep(1200);
+        TrustAuthority();
+        App.Https = true;
         var urls = NetworkUrls.Current();
         var address = urls.Count == 0
-            ? $"No LAN address yet. When this PC is on Wi-Fi, open http://<this-pc>:{App.Port}"
+            ? $"No LAN address yet. When this PC is on Wi-Fi, open https://<this-pc>:{App.Port}"
             : string.Join(Environment.NewLine, urls.Select(url => url));
+        var setup = urls.Count == 0
+            ? $"http://<this-pc>:{App.SetupPort}"
+            : string.Join(Environment.NewLine, urls.Select(url => $"http://{new Uri(url).Host}:{App.SetupPort}"));
 
         var message = $"""
-            Remote PC Command is installed and will start at boot.
+            CouchPilot is installed and will start at boot.
 
-            On your phone, join the same Wi-Fi and open:
+            On your phone, join the same Wi-Fi. Trust the certificate once at:
+
+            {setup}
+
+            Then install the app from:
 
             {address}
+
+            On your phone, open https://{LocalName.PhoneHost}:{App.Port}
 
             The page is available while you are signed in to Windows.
             Sleep asks you to tap a second time.
@@ -89,8 +108,10 @@ static class Installer
         if (deleted != 0 && deleted != 1060)
             return Fail(quiet, $"Could not remove the service. {deleteText}");
 
-        Run("netsh", "advfirewall firewall delete rule name=\"PC Command\"");
+        RemoveLegacy();
         Run("netsh", $"advfirewall firewall delete rule name=\"{App.FirewallRule}\"");
+        Run("netsh", $"advfirewall firewall delete rule name=\"{App.SetupRule}\"");
+        Run("netsh", $"advfirewall firewall delete rule name=\"{App.NameRule}\"");
 
         try
         {
@@ -113,25 +134,137 @@ static class Installer
             });
         }
 
-        const string message = "Remote PC Command was removed. It will no longer start at boot.";
+        const string message = "CouchPilot was removed. It will no longer start at boot.";
         Console.WriteLine(message);
         if (!quiet)
             MessageBox(nint.Zero, message, App.DisplayName, 0x40);
         return 0;
     }
 
+    static void TrustAuthority()
+    {
+        var cer = Path.Combine(App.DataDir, "ca.cer");
+        var pfx = Path.Combine(App.DataDir, "ca.pfx");
+        var passPath = Path.Combine(App.DataDir, "ca.pass");
+        for (var attempt = 0; attempt < 10 && !File.Exists(pfx); attempt++)
+            Thread.Sleep(300);
+
+        try
+        {
+            byte[] der;
+            if (File.Exists(pfx) && File.Exists(passPath))
+            {
+                using var loaded = X509CertificateLoader.LoadPkcs12FromFile(
+                    pfx,
+                    File.ReadAllText(passPath),
+                    X509KeyStorageFlags.EphemeralKeySet);
+                der = loaded.Export(X509ContentType.Cert);
+                File.WriteAllBytes(cer, der);
+            }
+            else if (File.Exists(cer))
+            {
+                der = File.ReadAllBytes(cer);
+            }
+            else
+            {
+                Log.Write("The certificate was not ready to trust yet.");
+                return;
+            }
+
+            using var authority = X509CertificateLoader.LoadCertificate(der);
+            using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
+            store.Open(OpenFlags.ReadWrite);
+            store.Add(authority);
+            Log.Write("CouchPilot's certificate is trusted on this PC.");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not trust the certificate. {ex.Message}");
+        }
+    }
+
     static void StopExisting()
     {
-        Run("sc.exe", $"stop {App.ServiceName}");
+        StopNamedService(App.ServiceName);
+        StopNamedService("PcCommand");
+        KillProcesses("PcCommand");
+        AgentLock.KillHolder();
+    }
+
+    static void StopNamedService(string name)
+    {
+        Run("sc.exe", $"stop {name}");
         for (var i = 0; i < 30; i++)
         {
-            var (code, text) = Run("sc.exe", $"query {App.ServiceName}");
+            var (code, text) = Run("sc.exe", $"query {name}");
             if (code != 0 || text.Contains("STOPPED", StringComparison.OrdinalIgnoreCase))
                 break;
             Thread.Sleep(500);
         }
+    }
 
-        AgentLock.KillHolder();
+    static void RemoveLegacy()
+    {
+        Run("sc.exe", "delete PcCommand");
+        Run("netsh", "advfirewall firewall delete rule name=\"PC Command\"");
+        Run("netsh", "advfirewall firewall delete rule name=\"Remote PC Command\"");
+        Run("netsh", "advfirewall firewall delete rule name=\"Remote PC Command Certificate\"");
+
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        RemoveDirectory(Path.Combine(data, "PcCommand"));
+        ScheduleRemove(Path.Combine(programs, "PcCommand"));
+    }
+
+    static void RemoveDirectory(string path)
+    {
+        if (!Directory.Exists(path) || SamePath(path, App.DataDir) || SamePath(path, App.InstallDir))
+            return;
+
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not delete {path}. {ex.Message}");
+        }
+    }
+
+    static void ScheduleRemove(string path)
+    {
+        if (!Directory.Exists(path) || SamePath(path, App.InstallDir))
+            return;
+
+        Process.Start(new ProcessStartInfo(
+            "cmd.exe",
+            $"/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{path}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false
+        });
+    }
+
+    static void KillProcesses(string name)
+    {
+        foreach (var process in Process.GetProcessesByName(name))
+        {
+            try
+            {
+                if (process.Id == Environment.ProcessId)
+                    continue;
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(3000);
+            }
+            catch
+            {
+                /* the old page process may already be gone */
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
     }
 
     static void CopyOver(string source, string dest)

@@ -9,11 +9,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="%%HOST%%">
+  <meta name="apple-mobile-web-app-title" content="CouchPilot">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
-  <title>%%HOST%%</title>
+  <title>CouchPilot</title>
   <style>
     :root {
       --bg: oklch(0.08 0 0);
@@ -222,6 +222,13 @@
 
     .power { margin-top: 1.85rem; }
 
+    .tools {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.55rem;
+    }
+
+    #board-view,
     #pad-view {
       display: flex;
       flex-direction: column;
@@ -229,7 +236,55 @@
     }
 
     #keys-view[hidden],
-    #pad-view[hidden] { display: none; }
+    #pad-view[hidden],
+    #board-view[hidden],
+    .board[hidden] { display: none; }
+
+    .board {
+      display: flex;
+      flex-direction: column;
+      gap: 0.28rem;
+      margin-inline: -0.2rem;
+    }
+
+    .board-row {
+      display: flex;
+      gap: 0.22rem;
+    }
+
+    .board-row.sparse { justify-content: center; }
+    .board-row.sparse button { flex: 0 0 2.5rem; }
+
+    #board-view .board button,
+    #board-view .nav-row button {
+      flex: 1 1 0;
+      min-height: 2.65rem;
+      border-radius: 11px;
+      font-size: 0.98rem;
+      padding: 0.1rem;
+      box-shadow:
+        inset 0 1px 0 oklch(1 0 0 / 0.14),
+        0 2px 0 var(--skirt),
+        0 8px 12px -10px oklch(0 0 0 / 0.95);
+    }
+
+    #board-view .board button:active,
+    #board-view .nav-row button:active {
+      transform: translateY(2px);
+    }
+
+    #board-view button.key-wide { flex: 1.7 1 0; font-size: 0.82rem; }
+    #board-view button.key-space { flex: 3.4 1 0; }
+
+    #board-view button.is-on {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    #board-view button.is-lock {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
 
     #pad {
       height: 42dvh;
@@ -315,11 +370,132 @@
         <button type="button" data-action="f12">F12</button>
       </section>
       <button type="button" class="wide chord" data-action="ctrl-g" aria-label="Ctrl G"><span class="mod">Ctrl</span>G</button>
-      <button type="button" class="wide" id="open-pad">Mouse</button>
+      <button type="button" class="wide" data-action="enter">Enter</button>
+      <div class="tools">
+        <button type="button" id="open-board">Keyboard</button>
+        <button type="button" id="open-pad">Mouse</button>
+      </div>
       <div class="power">
         <button type="button" class="sleep" id="sleep" data-action="sleep">Sleep</button>
       </div>
     </main>
+    <section id="board-view" hidden aria-label="Keyboard">
+      <button type="button" class="wide" id="close-board">Keys</button>
+      <div class="board" id="letters">
+        <div class="board-row">
+          <button type="button" data-key="1">1</button>
+          <button type="button" data-key="2">2</button>
+          <button type="button" data-key="3">3</button>
+          <button type="button" data-key="4">4</button>
+          <button type="button" data-key="5">5</button>
+          <button type="button" data-key="6">6</button>
+          <button type="button" data-key="7">7</button>
+          <button type="button" data-key="8">8</button>
+          <button type="button" data-key="9">9</button>
+          <button type="button" data-key="0">0</button>
+        </div>
+        <div class="board-row">
+          <button type="button" data-key="q" data-down="q" data-up="Q">q</button>
+          <button type="button" data-key="w" data-down="w" data-up="W">w</button>
+          <button type="button" data-key="e" data-down="e" data-up="E">e</button>
+          <button type="button" data-key="r" data-down="r" data-up="R">r</button>
+          <button type="button" data-key="t" data-down="t" data-up="T">t</button>
+          <button type="button" data-key="y" data-down="y" data-up="Y">y</button>
+          <button type="button" data-key="u" data-down="u" data-up="U">u</button>
+          <button type="button" data-key="i" data-down="i" data-up="I">i</button>
+          <button type="button" data-key="o" data-down="o" data-up="O">o</button>
+          <button type="button" data-key="p" data-down="p" data-up="P">p</button>
+        </div>
+        <div class="board-row">
+          <button type="button" data-key="a" data-down="a" data-up="A">a</button>
+          <button type="button" data-key="s" data-down="s" data-up="S">s</button>
+          <button type="button" data-key="d" data-down="d" data-up="D">d</button>
+          <button type="button" data-key="f" data-down="f" data-up="F">f</button>
+          <button type="button" data-key="g" data-down="g" data-up="G">g</button>
+          <button type="button" data-key="h" data-down="h" data-up="H">h</button>
+          <button type="button" data-key="j" data-down="j" data-up="J">j</button>
+          <button type="button" data-key="k" data-down="k" data-up="K">k</button>
+          <button type="button" data-key="l" data-down="l" data-up="L">l</button>
+          <button type="button" data-key="ç" data-down="ç" data-up="Ç">ç</button>
+        </div>
+        <div class="board-row">
+          <button type="button" class="key-wide" data-mod="shift" aria-pressed="false">Shift</button>
+          <button type="button" data-key="z" data-down="z" data-up="Z">z</button>
+          <button type="button" data-key="x" data-down="x" data-up="X">x</button>
+          <button type="button" data-key="c" data-down="c" data-up="C">c</button>
+          <button type="button" data-key="v" data-down="v" data-up="V">v</button>
+          <button type="button" data-key="b" data-down="b" data-up="B">b</button>
+          <button type="button" data-key="n" data-down="n" data-up="N">n</button>
+          <button type="button" data-key="m" data-down="m" data-up="M">m</button>
+          <button type="button" class="key-wide" data-key="back" aria-label="Backspace">⌫</button>
+        </div>
+        <div class="board-row">
+          <button type="button" class="key-wide" data-layer="symbols">123</button>
+          <button type="button" data-key="tab">Tab</button>
+          <button type="button" class="key-space" data-key="space">Space</button>
+          <button type="button" class="key-wide" data-key="enter">Enter</button>
+        </div>
+      </div>
+      <div class="board" id="symbols" hidden>
+        <div class="board-row">
+          <button type="button" data-key="!">!</button>
+          <button type="button" data-key="@">@</button>
+          <button type="button" data-key="#">#</button>
+          <button type="button" data-key="$">$</button>
+          <button type="button" data-key="%">%</button>
+          <button type="button" data-key="^">^</button>
+          <button type="button" data-key="&amp;">&amp;</button>
+          <button type="button" data-key="*">*</button>
+          <button type="button" data-key="(">(</button>
+          <button type="button" data-key=")">)</button>
+        </div>
+        <div class="board-row">
+          <button type="button" data-key="-">-</button>
+          <button type="button" data-key="_">_</button>
+          <button type="button" data-key="=">=</button>
+          <button type="button" data-key="+">+</button>
+          <button type="button" data-key="[">[</button>
+          <button type="button" data-key="]">]</button>
+          <button type="button" data-key="{">{</button>
+          <button type="button" data-key="}">}</button>
+          <button type="button" data-key="&#92;">&#92;</button>
+          <button type="button" data-key="|">|</button>
+        </div>
+        <div class="board-row">
+          <button type="button" data-key=";">;</button>
+          <button type="button" data-key=":">:</button>
+          <button type="button" data-key="'">'</button>
+          <button type="button" data-key="&quot;">"</button>
+          <button type="button" data-key=",">,</button>
+          <button type="button" data-key=".">.</button>
+          <button type="button" data-key="&lt;">&lt;</button>
+          <button type="button" data-key="&gt;">&gt;</button>
+          <button type="button" data-key="/">/</button>
+          <button type="button" data-key="?">?</button>
+        </div>
+        <div class="board-row sparse">
+          <button type="button" data-key="`">`</button>
+          <button type="button" data-key="~">~</button>
+          <button type="button" data-key="§">§</button>
+          <button type="button" data-key="°">°</button>
+        </div>
+        <div class="board-row">
+          <button type="button" class="key-wide" data-layer="letters">ABC</button>
+          <button type="button" class="key-space" data-key="space">Space</button>
+          <button type="button" class="key-wide" data-key="enter">Enter</button>
+        </div>
+      </div>
+      <div class="board-row nav-row">
+        <button type="button" data-key="esc">Esc</button>
+        <button type="button" data-mod="ctrl" aria-pressed="false">Ctrl</button>
+        <button type="button" data-mod="alt" aria-pressed="false">Alt</button>
+        <button type="button" data-key="left" aria-label="Left">←</button>
+        <button type="button" data-key="up" aria-label="Up">↑</button>
+        <button type="button" data-key="down" aria-label="Down">↓</button>
+        <button type="button" data-key="right" aria-label="Right">→</button>
+        <button type="button" data-key="delete" aria-label="Delete">Del</button>
+      </div>
+    </section>
     <section id="pad-view" hidden>
       <button type="button" class="wide" id="close-pad">Keys</button>
       <div id="pad" role="application" aria-label="Mouse pad"></div>
@@ -338,6 +514,10 @@
     const sleepBtn = document.querySelector("#sleep");
     const keysView = document.querySelector("#keys-view");
     const padView = document.querySelector("#pad-view");
+    const boardView = document.querySelector("#board-view");
+    const letters = document.querySelector("#letters");
+    const symbols = document.querySelector("#symbols");
+    const boardKeys = [...boardView.querySelectorAll("[data-key], [data-mod]")];
     const pad = document.querySelector("#pad");
     const leftClick = document.querySelector("#left-click");
     const rightClick = document.querySelector("#right-click");
@@ -372,9 +552,9 @@
         const woke = !online;
         online = true;
         host.textContent = data.host || "This PC";
-        document.title = data.host || "This PC";
         buttons.forEach((button) => { button.disabled = false; });
         pointerButtons.forEach((button) => { button.disabled = false; });
+        boardKeys.forEach((button) => { button.disabled = false; });
         pad.classList.remove("is-off");
         if (data.lastError) {
           sleeping = false;
@@ -389,6 +569,7 @@
         online = false;
         buttons.forEach((button) => { button.disabled = true; });
         pointerButtons.forEach((button) => { button.disabled = true; });
+        boardKeys.forEach((button) => { button.disabled = true; });
         pad.classList.add("is-off");
         setStatus(sleeping ? "Asleep" : "No connection", sleeping ? "off" : "bad");
       }
@@ -429,7 +610,7 @@
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Pc-Command": "1"
+            "X-CouchPilot": "1"
           },
           body: JSON.stringify({ action })
         });
@@ -449,14 +630,129 @@
       }
     });
 
-    document.querySelector("#open-pad").addEventListener("click", () => {
-      keysView.hidden = true;
-      padView.hidden = false;
+    function showView(name) {
+      stopHold();
+      keysView.hidden = name !== "keys";
+      padView.hidden = name !== "pad";
+      boardView.hidden = name !== "board";
+    }
+
+    document.querySelector("#open-pad").addEventListener("click", () => showView("pad"));
+    document.querySelector("#close-pad").addEventListener("click", () => showView("keys"));
+    document.querySelector("#open-board").addEventListener("click", () => showView("board"));
+    document.querySelector("#close-board").addEventListener("click", () => showView("keys"));
+
+    const mods = { shift: "off", ctrl: "off", alt: "off" };
+    let typeChain = Promise.resolve();
+    let holding = false;
+    let repeatTimer = 0;
+    let fromMod = false;
+
+    function paintMods() {
+      for (const name of ["shift", "ctrl", "alt"]) {
+        const button = boardView.querySelector(`[data-mod="${name}"]`);
+        const on = mods[name] !== "off";
+        button.classList.toggle("is-on", on);
+        button.classList.toggle("is-lock", mods[name] === "lock");
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+      const up = mods.shift !== "off";
+      letters.querySelectorAll("[data-up]").forEach((button) => {
+        button.textContent = up ? button.dataset.up : button.dataset.down;
+      });
+    }
+
+    function cycleMod(name) {
+      mods[name] = mods[name] === "off" ? "once" : mods[name] === "once" ? "lock" : "off";
+      paintMods();
+    }
+
+    function releaseOnce() {
+      let changed = false;
+      for (const name of ["shift", "ctrl", "alt"]) {
+        if (mods[name] === "once") {
+          mods[name] = "off";
+          changed = true;
+        }
+      }
+      if (changed) paintMods();
+    }
+
+    function sendKey(button) {
+      const body = {
+        key: button.dataset.key,
+        shift: mods.shift !== "off",
+        ctrl: mods.ctrl !== "off",
+        alt: mods.alt !== "off"
+      };
+      const run = typeChain.then(async () => {
+        const res = await request("/api/key", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CouchPilot": "1"
+          },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error("key");
+        flash(button);
+      });
+      typeChain = run.catch(() => {});
+      return run;
+    }
+
+    function startHold(button) {
+      holding = true;
+      const key = button.dataset.key;
+      const repeatable = key.length === 1 || ["back", "delete", "space", "left", "right", "up", "down"].includes(key);
+      const modified = mods.ctrl !== "off" || mods.alt !== "off";
+      sendKey(button).catch(() => {
+        holding = false;
+        setStatus("Couldn't run that", "bad");
+      });
+      if (!repeatable || modified) return;
+      repeatTimer = setTimeout(function again() {
+        if (!holding || button.disabled) return;
+        sendKey(button).catch(() => {
+          holding = false;
+          setStatus("Couldn't run that", "bad");
+        });
+        repeatTimer = setTimeout(again, 80);
+      }, 420);
+    }
+
+    function stopHold() {
+      holding = false;
+      clearTimeout(repeatTimer);
+      if (!fromMod) releaseOnce();
+      fromMod = false;
+    }
+
+    boardView.addEventListener("pointerdown", (event) => {
+      const button = event.target.closest("button");
+      if (!button || button.disabled || !boardView.contains(button)) return;
+      if (button.dataset.layer || button.id === "close-board") return;
+      if (!button.dataset.key && !button.dataset.mod) return;
+      event.preventDefault();
+      if (button.dataset.mod) {
+        fromMod = true;
+        cycleMod(button.dataset.mod);
+        return;
+      }
+      fromMod = false;
+      button.setPointerCapture?.(event.pointerId);
+      startHold(button);
     });
 
-    document.querySelector("#close-pad").addEventListener("click", () => {
-      padView.hidden = true;
-      keysView.hidden = false;
+    boardView.addEventListener("pointerup", stopHold);
+    boardView.addEventListener("pointercancel", stopHold);
+
+    boardView.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-layer]");
+      if (!button) return;
+      const symbolsOn = button.dataset.layer === "symbols";
+      letters.hidden = symbolsOn;
+      symbols.hidden = !symbolsOn;
     });
 
     const pointerScale = 1.7;
@@ -470,7 +766,7 @@
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Pc-Command": "1"
+          "X-CouchPilot": "1"
         },
         body: JSON.stringify(body)
       }).then((res) => {
@@ -541,8 +837,16 @@
 
     refresh();
     setInterval(refresh, 4000);
-    if (window.isSecureContext && "serviceWorker" in navigator)
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if (window.isSecureContext && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").then(() => {
+        if (navigator.serviceWorker.controller) return;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (sessionStorage.getItem("sw-controlled")) return;
+          sessionStorage.setItem("sw-controlled", "1");
+          location.reload();
+        });
+      }).catch(() => {});
+    }
   </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-using PcCommand;
+using CouchPilot;
 
 if (Has("install"))
     return Installer.Install(quiet: Has("--quiet"));
@@ -9,11 +9,11 @@ if (Has("uninstall"))
 if (Has("--help") || Has("-h") || Has("/?"))
 {
     Console.WriteLine("""
-        Remote PC Command
+        CouchPilot
 
-          PcCommand.exe             Start the page in this Windows session
-          PcCommand.exe install     Install the startup service and firewall rule
-          PcCommand.exe uninstall   Remove the service and firewall rule
+          CouchPilot.exe             Start the page in this Windows session
+          CouchPilot.exe install     Install the startup service and firewall rule
+          CouchPilot.exe uninstall   Remove the service and firewall rule
 
         On your phone, open the address printed at startup.
         """);

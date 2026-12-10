@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Hosting.WindowsServices;
 
-namespace PcCommand;
+namespace CouchPilot;
 
 static class Supervisor
 {

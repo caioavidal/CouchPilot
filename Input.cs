@@ -1,13 +1,13 @@
 using System.Runtime.InteropServices;
 
-namespace PcCommand;
+namespace CouchPilot;
 
 static class Commands
 {
     static readonly Dictionary<string, Action> Map = Build();
 
     public static bool DryRun { get; } =
-        string.Equals(Environment.GetEnvironmentVariable("PCCOMMAND_DRY_RUN"), "1", StringComparison.Ordinal);
+        string.Equals(Environment.GetEnvironmentVariable("COUCHPILOT_DRY_RUN"), "1", StringComparison.Ordinal);
 
     public static bool Exists(string action) => Map.ContainsKey(action);
 
@@ -30,6 +30,7 @@ static class Commands
         var map = new Dictionary<string, Action>(StringComparer.Ordinal)
         {
             ["esc"] = () => KeySender.Tap(Vk.Escape),
+            ["enter"] = () => KeySender.Tap(Vk.Return),
             ["alt-tab"] = () => KeySender.Chord(Vk.Menu, Vk.Tab),
             ["alt-f4"] = () => KeySender.Chord(Vk.Menu, Vk.F4),
             ["win-d"] = () => KeySender.Chord(Vk.LWin, Vk.D),
@@ -49,10 +50,19 @@ static class Commands
 
 static class Vk
 {
-    public const ushort Escape = 0x1B;
+    public const ushort Back = 0x08;
     public const ushort Tab = 0x09;
-    public const ushort Menu = 0x12;
+    public const ushort Return = 0x0D;
+    public const ushort Shift = 0x10;
     public const ushort Control = 0x11;
+    public const ushort Menu = 0x12;
+    public const ushort Escape = 0x1B;
+    public const ushort Space = 0x20;
+    public const ushort Left = 0x25;
+    public const ushort Up = 0x26;
+    public const ushort Right = 0x27;
+    public const ushort Down = 0x28;
+    public const ushort Delete = 0x2E;
     public const ushort LWin = 0x5B;
     public const ushort D = 0x44;
     public const ushort G = 0x47;
@@ -71,6 +81,16 @@ static class KeySender
     static readonly Lock Gate = new();
 
     public static void Tap(ushort vk) => Chord(vk);
+
+    public static void Type(char ch)
+    {
+        lock (Gate)
+        {
+            SendChar(ch, up: false);
+            Thread.Sleep(12);
+            SendChar(ch, up: true);
+        }
+    }
 
     public static void Chord(params ushort[] keys)
     {
@@ -105,7 +125,7 @@ static class KeySender
         uint flags = ScanCode;
         if (up)
             flags |= KeyUp;
-        if (vk == Vk.LWin)
+        if (vk is Vk.LWin or Vk.Left or Vk.Up or Vk.Right or Vk.Down or Vk.Delete)
             flags |= Extended;
 
         var input = new INPUT
@@ -115,6 +135,25 @@ static class KeySender
             dwFlags = flags
         };
 
+        SendOne(input);
+    }
+
+    static void SendChar(char ch, bool up)
+    {
+        uint flags = 0x0004;
+        if (up)
+            flags |= KeyUp;
+
+        SendOne(new INPUT
+        {
+            type = InputKeyboard,
+            wScan = ch,
+            dwFlags = flags
+        });
+    }
+
+    static void SendOne(INPUT input)
+    {
         var sent = SendInput(1, [input], Marshal.SizeOf<INPUT>());
         if (sent != 1)
         {
@@ -139,6 +178,92 @@ static class KeySender
         [FieldOffset(12)] public uint dwFlags;
         [FieldOffset(16)] public uint time;
         [FieldOffset(24)] public nint dwExtraInfo;
+    }
+}
+
+static class Typing
+{
+    static readonly Dictionary<string, ushort> Named = new(StringComparer.Ordinal)
+    {
+        ["enter"] = Vk.Return,
+        ["back"] = Vk.Back,
+        ["tab"] = Vk.Tab,
+        ["esc"] = Vk.Escape,
+        ["space"] = Vk.Space,
+        ["left"] = Vk.Left,
+        ["up"] = Vk.Up,
+        ["right"] = Vk.Right,
+        ["down"] = Vk.Down,
+        ["delete"] = Vk.Delete
+    };
+
+    static readonly HashSet<char> Glyphs = new("0123456789!@#$%^&*()-_=+[]{}\\|;:'\",.<>/?`~§°");
+
+    public static bool TrySend(string? raw, bool shift, bool ctrl, bool alt)
+    {
+        var key = raw?.Trim().ToLowerInvariant() ?? "";
+        if (key.Length == 0 || key.Length > 8)
+            return false;
+
+        if (Named.TryGetValue(key, out var named))
+        {
+            SendVk(key, named, shift, ctrl, alt);
+            return true;
+        }
+
+        if (key.Length != 1)
+            return false;
+
+        var ch = key[0];
+        if (ch is >= 'a' and <= 'z')
+        {
+            if (ctrl || alt)
+                SendVk(key, (ushort)('A' + ch - 'a'), shift, ctrl, alt);
+            else
+                SendChar(shift ? char.ToUpperInvariant(ch) : ch);
+            return true;
+        }
+
+        if (ch == 'ç')
+        {
+            if (ctrl || alt)
+                return false;
+            SendChar(shift ? 'Ç' : 'ç');
+            return true;
+        }
+
+        if (!Glyphs.Contains(ch) || ctrl || alt)
+            return false;
+
+        SendChar(ch);
+        return true;
+    }
+
+    static void SendVk(string name, ushort vk, bool shift, bool ctrl, bool alt)
+    {
+        if (Commands.DryRun)
+        {
+            Log.Write($"Dry run: {name}");
+            return;
+        }
+
+        var keys = new List<ushort>(4);
+        if (ctrl) keys.Add(Vk.Control);
+        if (alt) keys.Add(Vk.Menu);
+        if (shift) keys.Add(Vk.Shift);
+        keys.Add(vk);
+        KeySender.Chord(keys.ToArray());
+    }
+
+    static void SendChar(char ch)
+    {
+        if (Commands.DryRun)
+        {
+            Log.Write("Dry run: type");
+            return;
+        }
+
+        KeySender.Type(ch);
     }
 }
 

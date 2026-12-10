@@ -3,21 +3,26 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
-namespace PcCommand;
+namespace CouchPilot;
 
 static class App
 {
     public const int Port = 8777;
-    public const string DisplayName = "Remote PC Command";
-    public const string ServiceName = "PcCommand";
-    public const string FirewallRule = "Remote PC Command";
-    public const string HeaderName = "X-Pc-Command";
+    public const int SetupPort = 8780;
+    public const string DisplayName = "CouchPilot";
+    public const string ServiceName = "CouchPilot";
+    public const string FirewallRule = "CouchPilot";
+    public const string SetupRule = "CouchPilot Certificate";
+    public const string NameRule = "CouchPilot Name";
+    public const string HeaderName = "X-CouchPilot";
+
+    public static bool Https { get; set; }
 
     public static string InstallDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PcCommand");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CouchPilot");
 
     public static string DataDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PcCommand");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CouchPilot");
 
     public static string LockFile => Path.Combine(DataDir, "agent.lock");
     public static string UrlFile => Path.Combine(DataDir, "url.txt");
@@ -161,7 +166,8 @@ static class AgentLock
         try
         {
             using var process = Process.GetProcessById(pid);
-            if (!process.ProcessName.Contains("PcCommand", StringComparison.OrdinalIgnoreCase))
+            if (!process.ProcessName.Contains("CouchPilot", StringComparison.OrdinalIgnoreCase)
+                && !process.ProcessName.Contains("PcCommand", StringComparison.OrdinalIgnoreCase))
                 return;
             process.Kill(entireProcessTree: true);
             process.WaitForExit(3000);
@@ -176,7 +182,7 @@ static class AgentLock
 
 static class NetworkUrls
 {
-    public static IReadOnlyList<string> Current()
+    public static IReadOnlyList<IPAddress> LanAddresses()
     {
         var found = new List<Candidate>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -197,7 +203,7 @@ static class NetworkUrls
             {
                 if (!IsLanAddress(address.Address))
                     continue;
-                found.Add(new Candidate(rank, IsVirtual(nic), $"http://{address.Address}:{App.Port}"));
+                found.Add(new Candidate(rank, IsVirtual(nic), address.Address));
             }
         }
 
@@ -205,9 +211,17 @@ static class NetworkUrls
         var chosen = physical.Length > 0 ? physical : found.ToArray();
         return chosen
             .OrderBy(item => item.Rank)
-            .ThenBy(item => item.Url, StringComparer.Ordinal)
-            .Select(item => item.Url)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Address.ToString(), StringComparer.Ordinal)
+            .Select(item => item.Address)
+            .Distinct()
+            .ToArray();
+    }
+
+    public static IReadOnlyList<string> Current()
+    {
+        var scheme = App.Https ? "https" : "http";
+        return LanAddresses()
+            .Select(address => $"{scheme}://{address}:{App.Port}")
             .ToArray();
     }
 
@@ -230,13 +244,13 @@ static class NetworkUrls
         return markers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase));
     }
 
-    readonly record struct Candidate(int Rank, bool Virtual, string Url);
+    readonly record struct Candidate(int Rank, bool Virtual, IPAddress Address);
 
     public static void Publish()
     {
         var urls = Current();
         var lines = urls.Count == 0
-            ? new[] { $"Waiting for a network. The page will be http://<this-pc>:{App.Port}" }
+            ? new[] { $"Waiting for a network. The page will be https://<this-pc>:{App.Port}" }
             : urls.ToArray();
 
         try
@@ -252,6 +266,12 @@ static class NetworkUrls
         Log.Write(urls.Count == 0
             ? $"Page is on port {App.Port}, but this PC has no LAN address yet."
             : "Open on your phone: " + string.Join("  ", urls));
+
+        if (App.Https && urls.Count > 0)
+        {
+            var setup = string.Join("  ", urls.Select(url => $"http://{new Uri(url).Host}:{App.SetupPort}"));
+            Log.Write("Trust the certificate once, then install the app: " + setup);
+        }
     }
 }
 

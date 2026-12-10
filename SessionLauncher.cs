@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace PcCommand;
+namespace CouchPilot;
 
 // A Windows service runs in session 0, which cannot type into the desktop.
 // The service starts this same program inside the signed-in session instead.

@@ -1,4 +1,4 @@
-const cacheName = "remote-pc-1";
+const cacheName = "couchpilot-1";
 const shell = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

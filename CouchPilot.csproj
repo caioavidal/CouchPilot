@@ -3,10 +3,10 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>PcCommand</RootNamespace>
-    <AssemblyName>PcCommand</AssemblyName>
-    <Product>Remote PC Command</Product>
-    <AssemblyTitle>Remote PC Command</AssemblyTitle>
+    <RootNamespace>CouchPilot</RootNamespace>
+    <AssemblyName>CouchPilot</AssemblyName>
+    <Product>CouchPilot</Product>
+    <AssemblyTitle>CouchPilot</AssemblyTitle>
     <Version>1.0.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -17,7 +17,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <DefaultItemExcludes>$(DefaultItemExcludes);publish/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish/**;publish-https/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
