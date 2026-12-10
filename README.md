@@ -2,8 +2,6 @@
 
 Control this PC from a phone on the same Wi-Fi.
 
-![CouchPilot](screenshot.png)
-
 ## On the PC
 
 ```
@@ -35,3 +33,5 @@ The home screen shows **Current process:** and the app in front.
 - **Keyboard** types. **Mouse** moves the pointer. Tap the pad, or use Left and Right, to click.
 - **Processes** lists the windows you can see. **Open** brings one forward. **Close** asks it to quit. **Force close** ends it after a second tap.
 - **Sleep** sleeps the PC after a second tap.
+
+![CouchPilot](screenshot.png)
